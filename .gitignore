@@ -1,0 +1,9 @@
+# Không commit nội dung có bản quyền hoặc artifact dẫn xuất từ APK
+*.apk
+*.ipa
+*.so
+*.dylib
+*.dex
+/build/
+__pycache__/
+.venv/

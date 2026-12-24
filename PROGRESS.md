@@ -1,0 +1,13 @@
+# Tiến độ
+
+| Phase | Trạng thái | Kết quả |
+|---|---|---|
+| 1. Phân tích APK | Xong (phân tích tĩnh) | `docs/REVERSE_ENGINEERING_REPORT.md` |
+| 2. Port iOS | Một phần | Converter và loader xong; chưa có shim, JNI, app host, Xcode project |
+| 3. Network | Tĩnh xong, kết nối bị chặn | `docs/NETWORK_TEST_REPORT.md` |
+| 4. Tài nguyên | Tĩnh xong, tải thật bị chặn | `docs/RESOURCE_DOWNLOAD_REPORT.md` |
+| 5–7. Chức năng, đồ họa, crash, hiệu năng | BLOCKED | Chưa có bản chạy được |
+| 8. IPA | Chưa làm | Không tạo IPA giả hoặc rỗng |
+| 9. Bàn giao | Một phần | Không có IPA, Xcode project, crash report, hướng dẫn cài đặt vì chưa có app |
+
+Tiếp tục sau gián đoạn: chạy lại `./run_tests.sh <apk>`, rồi đọc `TODO.md`.
