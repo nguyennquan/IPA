@@ -1,0 +1,67 @@
+Bằng chứng cho phần Auto Play trong ../TEST_REPORT.md. Số liệu lấy từ log của lần chạy ngày 2026-12-24 (giờ UTC).
+Đường chạy trong máy ảo và simulator là đường tự vẽ (autoplay-android/standin, core/test/.../sim), KHÔNG phải game.
+
+[1] APK
+04655f58454b05148d3c1892ef2fca9736414d3e38adcf0a43baee05d161eab6  autoplay.apk
+package: local.runner.autoplay
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION'
+
+[2] Test lõi, có clip thật (CLIP): ./run_core_tests.sh
+AlbumTest: OK (5 tests)
+ArrivalMapTest: OK (7 tests)
+AutopilotTest: OK (10 tests)
+ClipTest: OK (2 tests)
+FitTest: OK (7 tests)
+FloorModelTest: OK (5 tests)
+FrameTest: OK (2 tests)
+GroundMotionTest: OK (4 tests)
+HorizonFinderTest: OK (4 tests)
+LaneStripsTest: OK (4 tests)
+LaneTrackerTest: OK (26 tests)
+PlannerTest: OK (19 tests)
+PlayerTest: OK (9 tests)
+RoadGeometryTest: OK (1 test)
+RoadSpeedTest: OK (4 tests)
+SideMotionTest: OK (8 tests)
+SwipeTest: OK (3 tests)
+TapeTest: OK (5 tests)
+VisionTest: OK (14 tests)
+
+[3] Simulator khép kín, đường 101-200, mỗi đường 25 giây, 30 hình/giây, trễ 0,15 giây
+fps 30 latency 0.15: passed 97.1% of 1851 rows, 53 crashes in 2500 s; per minute 18 lane changes, 9 jumps, 7 slides
+     14 CRASH BAR
+      3 CRASH LOW
+     36 CRASH TALL
+
+[4] Android 13 (API 33, Bliss OS trong QEMU, không KVM), 45 giây mỗi lượt, Auto bật
+seed 41: 7.3 fps, vuốt gửi 19, nhận 19 | rows=34 crashes=8 moves=6 jumps=6 slides=6
+seed 42: 7.7 fps, vuốt gửi 18, nhận 18 | rows=34 crashes=3 moves=11 jumps=2 slides=4
+seed 43: 7.5 fps, vuốt gửi 22, nhận 22 | rows=34 crashes=6 moves=8 jumps=8 slides=6
+
+[5] Android 9 (API 28, Android-x86 trong QEMU, không KVM), 45 giây mỗi lượt
+== Auto tắt, seed 7
+mean fps 9.5
+swipes sent 0, received 0
+  rows=35 crashes=25 moves=0 jumps=0 slides=0
+== Auto bật, seed 7
+mean fps 9.2
+swipes sent 18, received 18
+  rows=33 crashes=5 moves=9 jumps=4 slides=5
+== Auto bật, seed 8
+mean fps 8.3
+swipes sent 22, received 22
+  rows=35 crashes=7 moves=13 jumps=2 slides=6
+== Auto bật, seed 9
+mean fps 10.5
+swipes sent 23, received 23
+  rows=32 crashes=5 moves=8 jumps=10 slides=4
+capture=1 foreground=1 button=1 crashes=0 focus=  mCurrentFocus=Window{49d1560 u0 com.gameloft.android.REFO.GloftDMHM/local.runner.standin.TrackActivity}
+
+[6] Mở khóa quyền trên Android 13: adb shell appops get local.runner.autoplay ACCESS_RESTRICTED_SETTINGS
+sau khi cài từ app Files       deny
+sau khi chạm mục bị mờ          ignore  (menu ⋮ xuất hiện khi vào từ Cài đặt > Ứng dụng)
+sau khi chọn mục trong menu ⋮   allow
+
+[7] Tốc độ khởi đầu sai ảnh hưởng thế nào: simulator, 60 đường, 8 giây đầu, 20 hình/giây
+84: 29 lần đụng   110: 12   130 (mặc định): 12   150: 11   175: 11

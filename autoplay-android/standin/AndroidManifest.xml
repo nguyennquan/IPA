@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For the emulator only. It contains nothing of the game: it shows the made-up road of core/test and
+     obeys real swipes, so that the autopilot can be tried on a real Android. It carries the game's
+     package name because the autopilot refuses to touch any other app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gameloft.android.REFO.GloftDMHM"
+    android:versionCode="1"
+    android:versionName="standin">
+
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+
+    <application
+        android:allowBackup="false"
+        android:hardwareAccelerated="false"
+        android:label="Bãi thử (không phải game)"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <activity
+            android:name="local.runner.standin.TrackActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

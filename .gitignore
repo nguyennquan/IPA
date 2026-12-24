@@ -7,3 +7,8 @@
 /build/
 __pycache__/
 .venv/
+autoplay-android/build/
+*.keystore
+*.jks
+# Nhật ký từ điện thoại: có hình của game và có thể có tên người chơi
+autoplay-*.zip
