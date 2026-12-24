@@ -21,8 +21,8 @@ Chơi xong hãy bấm **Dừng nhìn**.
 
 ## 1. Cài APK
 
-1. Chép `AutoPlay.apk` vào điện thoại và mở bằng app Tệp (Files).
-2. Nếu máy hỏi, cho phép app Tệp **cài ứng dụng không rõ nguồn gốc**, rồi bấm **Cài đặt**.
+1. Trên điện thoại, tải [AutoPlay.apk](https://github.com/nguyennquan/IPA/raw/claude/confident-darwin-j5ni1t/autoplay-android/dist/AutoPlay.apk) bằng trình duyệt, hoặc chép file từ máy tính vào thư mục Download.
+2. Mở file bằng app Tệp (Files). Nếu máy hỏi, cho phép app đó **cài ứng dụng không rõ nguồn gốc**, rồi bấm **Cài đặt**. Cài xong nên tắt lại quyền này.
 
 Nếu **Play Protect chặn cài**: đừng tắt Play Protect. Google có cơ chế [chặn app ngoài cửa hàng xin quyền Hỗ trợ tiếp cận](https://developers.google.com/android/play-protect/warning-dev-guidance) nên chuyện này có thể xảy ra. Hãy báo lại trong cuộc trò chuyện, hoặc cài bằng USB theo mục cuối trang.
 

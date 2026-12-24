@@ -1,5 +1,7 @@
 # Không commit nội dung có bản quyền hoặc artifact dẫn xuất từ APK
 *.apk
+# app tự viết, không chứa gì của game
+!autoplay-android/dist/AutoPlay.apk
 *.ipa
 *.so
 *.dylib

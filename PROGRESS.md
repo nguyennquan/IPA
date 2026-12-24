@@ -19,7 +19,7 @@ Tiếp tục sau gián đoạn: chạy lại `./run_tests.sh <apk>`, rồi đọ
 | Bước | Trạng thái | Kết quả |
 |---|---|---|
 | Nhận diện đường, vật cản, chọn thao tác | Xong, 139 test đạt | `autoplay-android/core` |
-| App Android | Xong bản 0.1, chạy trên Android 9 và 13 (máy ảo) | `autoplay-android/app` |
+| App Android | Xong bản 0.1, chạy trên Android 9 và 13 (máy ảo) | `autoplay-android/dist/AutoPlay.apk` |
 | Hướng dẫn cài | Xong | `autoplay-android/HUONG_DAN.md` |
 | Chơi trên game thật | **Chưa**, chờ người dùng test trên điện thoại Android | `docs/TEST_REPORT.md` AP-16 |
 

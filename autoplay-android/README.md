@@ -18,6 +18,7 @@ App Android riêng, nhìn màn hình và vuốt thay người chơi. Không sử
 | `app/` | App Android, minSdk 24, targetSdk 34 |
 | `standin/` | Đường chạy tự vẽ để thử app trong máy ảo. **Không phải game**, trùng package với game nên không cài lên máy có game |
 | `tools/Replay.java` | Chạy lại nhật ký zip lấy từ điện thoại trên PC |
+| `dist/AutoPlay.apk` | Bản 0.1 đã build và ký, SHA-256 `04655f58454b05148d3c1892ef2fca9736414d3e38adcf0a43baee05d161eab6` |
 
 ## Build và test
 
