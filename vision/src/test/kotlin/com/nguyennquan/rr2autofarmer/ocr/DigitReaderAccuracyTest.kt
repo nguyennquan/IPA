@@ -1,19 +1,14 @@
 package com.nguyennquan.rr2autofarmer.ocr
 
-import com.nguyennquan.rr2autofarmer.assets.GameFont
-import com.nguyennquan.rr2autofarmer.assets.NtxTexture
 import com.nguyennquan.rr2autofarmer.core.RectPx
+import com.nguyennquan.rr2autofarmer.testing.GameInk
 import com.nguyennquan.rr2autofarmer.testing.Pictures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.opencv.core.Mat
-import org.opencv.core.Rect
 import org.opencv.core.Scalar
-import org.opencv.core.Size
-import org.opencv.imgproc.Imgproc
 import java.io.File
-import kotlin.math.roundToInt
 
 /**
  * Đo bộ đọc số trên chữ số vẽ từ font THẬT của game (distance field) đặt lên nền nhiễu.
@@ -24,29 +19,10 @@ import kotlin.math.roundToInt
 class DigitReaderAccuracyTest {
     init { Pictures.load() }
 
-    private val font by lazy { GameFont.parse(Pictures.realAsset("font_medium.font"))!! }
-    private val page by lazy { NtxTexture.decode(Pictures.realAsset("font_mediumdefaultfont_p00_00.ntx"))!! }
-
-    /** Vẽ theo đúng số đo của font: viền tối ở mức trường khoảng cách thấp, ruột chữ ở mức cao hơn. Trả về mép phải. */
-    private fun draw(frame: Mat, text: String, left: Int, baseline: Int, height: Int, edge: Double, fill: Scalar): Int {
-        val scale = height / 37.0
-        for ((limit, color) in listOf(edge - 0.22 to Scalar(35.0, 22.0, 18.0), edge to fill)) {
-            var pen = left.toDouble()
-            for (c in text) {
-                val g = font.glyph(c)!!
-                val field = Mat(); val ink = Mat()
-                Imgproc.resize(page.alpha.submat(Rect(g.left, g.top, g.right - g.left, g.bottom - g.top)), field, Size(), scale, scale, Imgproc.INTER_LINEAR)
-                Imgproc.threshold(field, ink, limit * 255, 255.0, Imgproc.THRESH_BINARY)
-                val at = Rect((pen + g.offsetX * scale).roundToInt(), (baseline - g.ascent * scale).roundToInt(), field.cols(), field.rows())
-                frame.submat(at).setTo(color, ink)
-                pen += g.advance * scale
-            }
-        }
-        return (left + text.sumOf { font.glyph(it)!!.advance } * scale).roundToInt()
-    }
+    private val ink by lazy { GameInk() }
 
     @Test fun `accuracy on numbers drawn with the real font`() {
-        val glyphs = DigitGlyphs.fromGame(font, mapOf(0 to page))!!
+        val glyphs = DigitGlyphs.fromGame(ink.font, mapOf(0 to ink.page))!!
         val reader = DigitReader(glyphs)
         val random = Pictures.random(7)
         var correct = 0
@@ -59,7 +35,7 @@ class DigitReaderAccuracyTest {
             val height = listOf(16, 20, 26, 34, 44, 58)[i % 6]
             val frame = Pictures.noise(height * 7 + 40, height * 2, seed = 100 + i, blur = 1.0 + random.nextDouble() * 5, low = 10.0, high = 90.0 + random.nextInt(80))
             val fill = listOf(Scalar(255.0, 252.0, 240.0), Scalar(255.0, 225.0, 120.0), Scalar(150.0, 235.0, 110.0))[i % 3]
-            val end = draw(frame, text, 20 + height / 2, height * 3 / 2, height, edge = 0.46 + random.nextDouble() * 0.08, fill = fill)
+            val end = ink.draw(frame, text, 20 + height / 2, height * 3 / 2, height, edge = 0.46 + random.nextDouble() * 0.08, fill = fill)
             val area = RectPx(6, height / 5, minOf(frame.cols(), end + height), height * 2 - height / 5)
             val t = System.nanoTime()
             val reading = reader.read(frame, area)
@@ -81,10 +57,10 @@ class DigitReaderAccuracyTest {
     }
 
     @Test fun `every digit of the real font is distinguishable`() {
-        val reader = DigitReader(DigitGlyphs.fromGame(font, mapOf(0 to page))!!)
+        val reader = DigitReader(DigitGlyphs.fromGame(ink.font, mapOf(0 to ink.page))!!)
         for (d in '0'..'9') {
             val frame = Mat(80, 200, org.opencv.core.CvType.CV_8UC3, Scalar(70.0, 60.0, 90.0))
-            draw(frame, "$d", 70, 60, 40, 0.5, Scalar(255.0, 255.0, 255.0))
+            ink.draw(frame, "$d", 70, 60, 40, 0.5, Scalar(255.0, 255.0, 255.0))
             assertEquals("$d", reader.read(frame, RectPx(20, 8, 180, 72))?.text)
         }
     }

@@ -55,6 +55,12 @@ object TemplateMatcher {
     private const val COARSE_SLACK = 0.30f
     private const val MIN_SIDE = 8
 
+    /** Điểm ở đúng tỷ lệ thô mà thấp hơn ngưỡng chừng này thì tinh chỉnh cũng không cứu được. */
+    private const val HOPELESS = 0.22f
+
+    /** Khi tinh chỉnh, icon lớn được thu nhỏ còn chừng này lần cạnh tìm thô, vì chi phí tăng theo diện tích. */
+    private const val FINE_FACTOR = 3.6
+
     private class Peak(val x: Double, val y: Double, val scale: Float, val score: Double)
 
     fun find(frame: Mat, icon: IconTemplate, area: RectPx, scales: List<Float>, minScore: Float): IconMatch? =
@@ -67,7 +73,7 @@ object TemplateMatcher {
         if (usable.isEmpty()) return emptyList()
         return matScope {
             val roi = own(frame.submat(zone.toCv()))
-            val found = coarse(roi, icon, usable, minScore, limit * 2 + 1).mapNotNull { refine(roi, icon, it) }.filter { it.score >= minScore }.sortedByDescending { it.score }
+            val found = coarse(roi, icon, usable, minScore, limit * 2 + 1).mapNotNull { refine(roi, icon, it, minScore) }.filter { it.score >= minScore }.sortedByDescending { it.score }
             val kept = ArrayList<IconMatch>()
             for (m in found) if (kept.size < limit && kept.none { overlap(it.bounds, m.bounds) }) kept += m
             kept.map { it.copy(bounds = RectPx(it.bounds.left + zone.left, it.bounds.top + zone.top, it.bounds.right + zone.left, it.bounds.bottom + zone.top)) }
@@ -108,34 +114,35 @@ object TemplateMatcher {
         kept
     }
 
-    private fun refine(roi: Mat, icon: IconTemplate, peak: Peak): IconMatch? {
-        var best: IconMatch? = null
-        for (step in floatArrayOf(0.96f, 1f, 1.04f)) {
-            val near = around(roi, icon, peak, peak.scale * step) ?: continue
-            if (best == null || near.score > best.score) best = near
-        }
-        val center = best ?: return null
-        for (step in floatArrayOf(0.98f, 1.02f)) {
-            val near = around(roi, icon, Peak(center.bounds.left.toDouble(), center.bounds.top.toDouble(), center.scale, 0.0), center.scale * step) ?: continue
-            if (near.score > best!!.score) best = near
-        }
+    private fun refine(roi: Mat, icon: IconTemplate, peak: Peak, minScore: Float): IconMatch? {
+        var best = around(roi, icon, peak, peak.scale) ?: return null
+        if (best.score < minScore - HOPELESS) return null
+        for (step in floatArrayOf(0.96f, 1.04f)) around(roi, icon, peak, peak.scale * step)?.let { if (it.score > best.score) best = it }
+        val center = best
+        val start = Peak(center.bounds.left.toDouble(), center.bounds.top.toDouble(), center.scale, 0.0)
+        for (step in floatArrayOf(0.98f, 1.02f)) around(roi, icon, start, center.scale * step)?.let { if (it.score > best.score) best = it }
         return best
     }
 
     private fun around(roi: Mat, icon: IconTemplate, peak: Peak, scale: Float): IconMatch? = matScope {
-        val (image, mask) = resized(icon, scale.toDouble()) ?: return@matScope null
-        val margin = maxOf(4, minOf(image.cols(), image.rows()) / 6)
+        val width = Math.round(icon.rgb.cols() * scale); val height = Math.round(icon.rgb.rows() * scale)
+        val shrink = (icon.coarseSide * FINE_FACTOR / minOf(width, height)).coerceAtMost(1.0)
+        val (image, mask) = resized(icon, scale * shrink) ?: return@matScope null
+        val margin = maxOf(4, minOf(width, height) / 6)
         val left = floor(peak.x - margin).toInt().coerceIn(0, roi.cols()); val top = floor(peak.y - margin).toInt().coerceIn(0, roi.rows())
-        val right = ceil(peak.x + image.cols() + margin).toInt().coerceAtMost(roi.cols()); val bottom = ceil(peak.y + image.rows() + margin).toInt().coerceAtMost(roi.rows())
-        if (right - left < image.cols() || bottom - top < image.rows()) return@matScope null
-        val window = own(roi.submat(Rect(left, top, right - left, bottom - top)))
+        val right = ceil(peak.x + width + margin).toInt().coerceAtMost(roi.cols()); val bottom = ceil(peak.y + height + margin).toInt().coerceAtMost(roi.rows())
+        if (right - left < width || bottom - top < height) return@matScope null
+        val full = own(roi.submat(Rect(left, top, right - left, bottom - top)))
+        val window = if (shrink == 1.0) full else mat().also { Imgproc.resize(full, it, Size(ceil(full.cols() * shrink), ceil(full.rows() * shrink)), 0.0, 0.0, Imgproc.INTER_AREA) }
+        if (window.cols() < image.cols() || window.rows() < image.rows()) return@matScope null
         val result = correlate(window, image, mask)
         val hit = Core.minMaxLoc(result)
-        val x = hit.maxLoc.x.toInt(); val y = hit.maxLoc.y.toInt()
-        val patch = own(window.submat(Rect(x, y, image.cols(), image.rows())))
+        val patch = own(window.submat(Rect(hit.maxLoc.x.toInt(), hit.maxLoc.y.toInt(), image.cols(), image.rows())))
         val seen = Core.mean(patch, mask).`val`; val wanted = Core.mean(image, mask).`val`
         val score = hit.maxVal * colourAgreement(seen, wanted)
-        IconMatch(RectPx(left + x, top + y, left + x + image.cols(), top + y + image.rows()), score.toFloat(), scale, (length(seen) / length(wanted)).toFloat())
+        val x = (left + Math.round(hit.maxLoc.x / shrink).toInt()).coerceAtMost(roi.cols() - width)
+        val y = (top + Math.round(hit.maxLoc.y / shrink).toInt()).coerceAtMost(roi.rows() - height)
+        IconMatch(RectPx(x, y, x + width, y + height), score.toFloat(), scale, (length(seen) / length(wanted)).toFloat())
     }
 
     private fun MatScope.resized(icon: IconTemplate, scale: Double): Pair<Mat, Mat>? {
