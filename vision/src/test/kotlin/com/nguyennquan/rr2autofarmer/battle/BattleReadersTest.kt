@@ -62,9 +62,10 @@ class BattleReadersTest {
         assertNull("khung hình đầu chưa có gì để so", motion.update(view(100, 100)))
         val moved = motion.update(view(130, 112))!!
         assertEquals(-30f, moved.dx, 4f); assertEquals(-12f, moved.dy, 4f)
-        assertTrue(moved.confidence > 0.3f)
+        assertTrue(moved.isMoving)
         val still = motion.update(view(130, 112))!!
-        assertTrue(still.magnitude < 1f)
+        assertEquals(0f, still.dx, 1f); assertEquals(0f, still.dy, 1f)
+        assertFalse(still.isMoving)
     }
 
     @Test fun `an animated hero on a still background is not camera movement`() {
@@ -72,6 +73,6 @@ class BattleReadersTest {
         val motion = CameraMotionEstimator()
         fun frame(x: Double) = world.clone().also { Imgproc.circle(it, Point(x, 380.0), 45, Scalar(240.0, 200.0, 40.0), -1) }
         motion.update(frame(600.0))
-        assertTrue(motion.update(frame(660.0))!!.magnitude < 2f)
+        assertFalse(motion.update(frame(660.0))!!.isMoving)
     }
 }

@@ -1,6 +1,7 @@
 package com.nguyennquan.rr2autofarmer.battle
 
 import com.nguyennquan.rr2autofarmer.core.FrameSize
+import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.settings.FarmSettings
 import com.nguyennquan.rr2autofarmer.vision.BattleHud
@@ -13,6 +14,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.hypot
 
 class BattleControllersTest {
     private val frame = FrameSize(1280, 720)
@@ -101,23 +103,43 @@ class BattleControllersTest {
         for (size in listOf(FrameSize(1280, 720), FrameSize(2400, 1080), FrameSize(1920, 1080))) {
             val c = HeroController(size)
             repeat(40) {
-                val p = c.target(BattleHud(progress = 0.1f), it * 1_000L)
+                val p = c.target(BattleHud(), it * 1_000L)
                 assertTrue("$size $p", p.x >= size.width * 0.12f && p.x <= size.width * 0.88f && p.y >= size.height * 0.12f && p.y <= size.height * 0.80f)
             }
         }
     }
 
+    @Test fun `the hero is steered from where the user marked it`() {
+        val marked = PointPx(400f, 300f)
+        val p = HeroController(frame).target(BattleHud(heroPosition = marked), 0)
+        assertTrue("đi lên bên phải tính từ hero: $p", p.x > marked.x && p.y < marked.y)
+        assertEquals(frame.height * 0.30f, hypot(p.x - marked.x, p.y - marked.y), 1f)
+    }
+
+    @Test fun `a hero marked near the edge is still steered inside the screen`() {
+        for (marked in listOf(PointPx(10f, 10f), PointPx(1270f, 10f), PointPx(1270f, 710f))) {
+            val c = HeroController(frame)
+            repeat(40) {
+                val p = c.target(BattleHud(heroPosition = marked), it * 1_000L)
+                assertTrue("$marked $p", p.x in 40f..1240f && p.y in 40f..680f)
+            }
+        }
+    }
+
+    private val walking = BattleHud(motion = CameraMotion(-9f, 0f, 0.9f))
+    private val standing = BattleHud(motion = CameraMotion(0f, 0f, 0.9f))
+
     @Test fun `the heading is kept while the hero advances`() {
         val c = HeroController(frame)
-        val first = c.target(BattleHud(progress = 0.00f), 0)
-        for (i in 1..20) assertEquals(first, c.target(BattleHud(progress = 0.01f * i), i * 1_000L))
+        val first = c.target(walking, 0)
+        for (i in 1..20) assertEquals(first, c.target(walking, i * 1_000L))
         assertFalse(c.isStuck)
     }
 
     @Test fun `a hero that no longer advances tries other directions`() {
         val c = HeroController(frame)
-        val first = c.target(BattleHud(progress = 0.2f), 0)
-        val later = (1..12).map { c.target(BattleHud(progress = 0.2f), it * 1_000L) }
+        val first = c.target(standing, 0)
+        val later = (1..12).map { c.target(standing, it * 1_000L) }
         assertTrue(c.isStuck)
         assertNotEquals(first, later.last())
         assertTrue("đã thử ${later.distinct().size} hướng", later.distinct().size >= 3)
@@ -126,20 +148,11 @@ class BattleControllersTest {
     @Test fun `the direction that worked is kept after being stuck`() {
         val c = HeroController(frame)
         var t = 0L
-        while (!c.isStuck) { c.target(BattleHud(progress = 0.2f), t); t += 500 }
-        repeat(4) { c.target(BattleHud(progress = 0.2f), t); t += 500 }
-        val good = c.target(BattleHud(progress = 0.2f), t)
-        var progress = 0.2f
-        repeat(10) { t += 500; progress += 0.02f; assertEquals(good, c.target(BattleHud(progress = progress), t)) }
+        while (!c.isStuck) { c.target(standing, t); t += 500 }
+        repeat(4) { c.target(standing, t); t += 500 }
+        val good = c.target(standing, t)
+        repeat(10) { t += 500; assertEquals(good, c.target(walking, t)) }
         assertFalse(c.isStuck)
-    }
-
-    @Test fun `camera motion replaces a missing progress bar`() {
-        val c = HeroController(frame)
-        val first = c.target(BattleHud(motion = CameraMotion(-9f, 0f, 0.9f)), 0)
-        for (i in 1..20) assertEquals(first, c.target(BattleHud(motion = CameraMotion(-9f, 0f, 0.9f)), i * 1_000L))
-        for (i in 21..34) c.target(BattleHud(motion = CameraMotion(0f, 0f, 0.9f)), i * 1_000L)
-        assertTrue(c.isStuck)
     }
 
     // --- theo dõi trận ---
@@ -166,6 +179,23 @@ class BattleControllersTest {
         val m = monitor()
         assertEquals(BattleSignal.RUNNING, m.onScreen(ScreenKind.BATTLE, 60_900))
         assertEquals(BattleSignal.TIMEOUT, m.onScreen(ScreenKind.BATTLE, 61_001))
+    }
+
+    @Test fun `a battle clock that stands still means the game hangs`() {
+        val m = monitor()
+        m.onHud(BattleHud(timerSeconds = 170), 2_000)
+        for (t in 3_000L..22_000L step 1_000L) { m.onHud(BattleHud(timerSeconds = 169), t); assertFalse("$t", m.isFrozen(t)) }
+        m.onHud(BattleHud(timerSeconds = 169), 23_000)
+        assertTrue(m.isFrozen(23_000))
+        m.onHud(BattleHud(timerSeconds = 168), 24_000)
+        assertFalse(m.isFrozen(24_000))
+    }
+
+    @Test fun `an unreadable clock or a moving background never counts as a hang`() {
+        for (hud in listOf(standing, walking.copy(timerSeconds = 169))) {
+            val m = monitor()
+            for (t in 2_000L..60_000L step 1_000L) { m.onHud(hud, t); assertFalse("$hud $t", m.isFrozen(t)) }
+        }
     }
 
     @Test fun `falling health means a fight and full health at speed does not`() {

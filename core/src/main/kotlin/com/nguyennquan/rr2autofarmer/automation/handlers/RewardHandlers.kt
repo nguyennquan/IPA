@@ -86,6 +86,7 @@ internal object ChestHandler : StateHandler {
     private fun openNext(session: FarmSession, observation: ScreenObservation): Step = when (val choice = session.chests.next(observation, session.now())) {
         is ChestChoice.Open -> Step.Tap(choice.chest) { session.chests.onTapped(choice.chest, session.now()) }
         ChestChoice.Wait -> Step.Wait()
+        ChestChoice.NotFound -> Step.Halt(HaltCause.CHESTS_NOT_FOUND)
         ChestChoice.UnknownCost -> Step.Halt(HaltCause.UNSAFE_BUTTON, "Không rõ rương miễn phí hay trả phí")
         ChestChoice.Done -> observation.firstOf(collectButtons)?.let { Step.Tap(it) } ?: Step.Wait()
     }

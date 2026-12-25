@@ -99,7 +99,9 @@ def summary(properties_path):
         rows.append("| chưa có báo cáo | | | | |")
     issues = lint_issues()
     count = lambda *levels: sum(i.get("severity") in levels for i in issues or [])
+    warnings = [f'{i.get("id")} ({relative(i.find("location").get("file"))}): {i.get("message")}' for i in issues or [] if i.get("severity") == "Warning"]
     rows += ["", "## Lint", "", "chưa có báo cáo" if issues is None else f'{count("Error", "Fatal")} lỗi, {count("Warning")} cảnh báo']
+    rows += [""] + [f"- {warning}" for warning in warnings]
     rows += [
         "", "Các test trên chạy với game mô phỏng và ảnh do test tự vẽ. Chúng không chứng minh app chạy đúng với Royal Revolt 2 thật.",
         "Test cần asset gốc của game sẽ ở cột \"Bỏ qua\" vì game không được đưa lên repo.",
@@ -113,7 +115,7 @@ def summary(properties_path):
         print(text)
     totals = f"{sum(t[2] for t in tests)} test, {sum(t[3] for t in tests)} lỗi, {sum(t[4] for t in tests)} bỏ qua"
     lint = "chưa có báo cáo lint" if issues is None else f'lint {count("Error", "Fatal")} lỗi, {count("Warning")} cảnh báo'
-    annotate("notice", "Kết quả build", "\n".join([f"{k}: {v}" for k, v in apk.items()] + [totals, lint]))
+    annotate("notice", "Kết quả build", "\n".join([f"{k}: {v}" for k, v in apk.items()] + [totals, lint] + warnings))
 
 
 if __name__ == "__main__":

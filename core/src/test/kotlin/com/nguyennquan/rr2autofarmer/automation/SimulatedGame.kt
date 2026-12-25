@@ -4,6 +4,7 @@ import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.vision.BattleHud
+import com.nguyennquan.rr2autofarmer.vision.CameraMotion
 import com.nguyennquan.rr2autofarmer.vision.Cost
 import com.nguyennquan.rr2autofarmer.vision.DetectedElement
 import com.nguyennquan.rr2autofarmer.vision.Look
@@ -61,6 +62,12 @@ class SimulatedGame(
     var attackCost: Cost = Cost.Food(120)
     var endless = false
 
+    /** Game treo giữa trận: hình đứng yên và đồng hồ trận không chạy nữa. */
+    var hung = false
+
+    /** `false`: bộ nhận diện không tìm ra rương nào, như khi người dùng chưa khoanh vùng rương. */
+    var chestsRecognised = true
+
     /** Nhấn Tấn công chỉ hiện một hộp thoại lạ thay vì vào trận. */
     var attackRefused = false
     var heroFallsAt: Long? = null
@@ -95,7 +102,7 @@ class SimulatedGame(
             ScreenKind.CONNECTING -> if (t > 2_000) show(ScreenKind.MAIN_MENU)
             ScreenKind.BATTLE -> when {
                 heroFallsAt?.let { t > it } == true -> { heroFallsAt = null; show(ScreenKind.REVIVE) }
-                !endless && t > battleMs -> finish(wins(fights))
+                !endless && !hung && t > battleMs -> finish(wins(fights))
             }
             else -> Unit
         }
@@ -116,7 +123,7 @@ class SimulatedGame(
         ScreenKind.POPUP -> listOf(button(UiElement.CLOSE_BUTTON, 1150))
         ScreenKind.OPPONENT -> listOf(button(UiElement.ATTACK_BUTTON, 900, attackCost), button(UiElement.NEXT_OPPONENT_BUTTON, 500, Cost.Gold(75)), button(UiElement.CLOSE_BUTTON, 1150))
         ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT, ScreenKind.REWARD -> listOf(button(UiElement.CONTINUE_BUTTON, 600))
-        ScreenKind.CHAMBER_OF_FORTUNE -> (0 until chests).map(::chestAt)
+        ScreenKind.CHAMBER_OF_FORTUNE -> if (chestsRecognised) (0 until chests).map(::chestAt) else emptyList()
         ScreenKind.CHAMBER_TRAP -> listOf(button(UiElement.TRY_AGAIN_FOR_GEMS_BUTTON, 700, Cost.Gems(5)), button(UiElement.GIVE_UP_BUTTON, 400))
         ScreenKind.ITEM_FOUND -> listOf(button(UiElement.KEEP_BUTTON, 400), button(UiElement.SELL_BUTTON, 700))
         ScreenKind.REVIVE -> listOf(button(UiElement.RESURRECT_BUTTON, 700, Cost.Gems(20)), button(UiElement.RETREAT_BUTTON, 400))
@@ -137,7 +144,9 @@ class SimulatedGame(
         }
         val t = now() - since
         val hud = if (kind == ScreenKind.BATTLE) BattleHud(
-            heroHealth = 1f - (t % 10_000) / 20_000f, progress = (t.toFloat() / battleMs).coerceAtMost(1f),
+            heroHealth = if (hung) 1f else 1f - (t % 10_000) / 20_000f,
+            timerSeconds = if (hung) 42 else 180 - (t / 1_000).toInt(),
+            motion = if (hung) CameraMotion(0f, 0f, 0.9f) else CameraMotion(-9f, 0f, 0.9f),
             troops = (1..3).map { SlotState(it, RectPx(300 + 100 * it, 640, 380 + 100 * it, 700), t % 3_000 < 1_500, 0.95f) },
             spells = (1..3).map { SlotState(it, RectPx(800 + 100 * it, 640, 880 + 100 * it, 700), t % 7_000 < 1_000, 0.95f) },
         ) else null

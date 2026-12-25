@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -24,8 +26,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,9 +99,15 @@ private fun SideMenu(current: Place, open: (Place) -> Unit) = Column(Modifier.wi
 }
 
 @Composable
-private fun Tab(place: Place, selected: Boolean, modifier: Modifier, open: (Place) -> Unit) = Box(
-    modifier.selectable(selected, role = Role.Tab) { open(place) }.heightIn(min = 48.dp).padding(horizontal = 12.dp), Alignment.CenterStart,
-) { Text(place.title, color = if (selected) Palette.Gold else Palette.Mist, style = MaterialTheme.typography.labelLarge) }
+private fun Tab(place: Place, selected: Boolean, modifier: Modifier, open: (Place) -> Unit) {
+    val view = remember { BringIntoViewRequester() }
+    // Mục mở bằng nút Back hoặc từ một nút trong trang có thể đang nằm ngoài mép màn hình.
+    LaunchedEffect(selected) { if (selected) view.bringIntoView() }
+    Box(
+        modifier.bringIntoViewRequester(view).selectable(selected, role = Role.Tab) { open(place) }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
+        Alignment.CenterStart,
+    ) { Text(place.title, color = if (selected) Palette.Gold else Palette.Mist, style = MaterialTheme.typography.labelLarge) }
+}
 
 @Composable
 private fun Content(app: AppContainer, farm: FarmViewModel, place: Place, open: (Place) -> Unit) = when (place) {

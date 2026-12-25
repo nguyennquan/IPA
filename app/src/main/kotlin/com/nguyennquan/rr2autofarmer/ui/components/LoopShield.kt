@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -53,7 +52,7 @@ fun LoopShield(stage: FarmStage?, pearls: String, caption: String, modifier: Mod
             FarmStage.entries.forEach { s ->
                 val here = s == stage
                 tower(wall.towers[s.ordinal], here)
-                val text = measurer.measure(s.label, TextStyle(color = if (here) Palette.Gold else Palette.Mist).merge(label).copy(color = if (here) Palette.Gold else Palette.Mist))
+                val text = measurer.measure(s.label, label.copy(color = if (here) Palette.Gold else Palette.Mist))
                 drawText(text, topLeft = labelAt(s, wall.towers[s.ordinal], text.size.width.toFloat(), text.size.height.toFloat()))
             }
         }

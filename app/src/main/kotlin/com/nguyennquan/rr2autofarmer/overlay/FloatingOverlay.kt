@@ -74,6 +74,7 @@ class FloatingOverlay(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
+    /** Hiện cửa sổ trên dịch vụ này. Khi dịch vụ kết nối lại thì gọi lại, vì cửa sổ cũ mất cùng kết nối cũ. */
     @MainThread
     fun show(service: AccessibilityService, content: @Composable () -> Unit) {
         hide()
@@ -84,7 +85,17 @@ class FloatingOverlay(context: Context) {
         view.setViewTreeSavedStateRegistryOwner(life)
         view.alpha = opacity
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> main.post(::track) }
-        windows = service.getSystemService(WindowManager::class.java).also { it.addView(view, params) }
+        val manager = service.getSystemService(WindowManager::class.java)
+        // Lần thêm trước, Android đã ghi token của kết nối cũ vào đây và sẽ dùng lại nó nếu không xóa.
+        params.token = null
+        try {
+            manager.addView(view, params)
+        } catch (_: WindowManager.BadTokenException) {
+            // Người dùng vừa tắt Trợ năng: hệ thống đã thu hồi quyền vẽ nhưng dịch vụ chưa nhận được tin.
+            hide()
+            return
+        }
+        windows = manager
         root = view
         applyVeil()
         life.resume()

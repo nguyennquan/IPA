@@ -54,6 +54,8 @@ val HaltCause.label: String
         HaltCause.OVERHEATED -> "Máy quá nóng"
         HaltCause.UNKNOWN_SCREEN -> "Màn hình lạ, chưa nhận ra"
         HaltCause.BLACK_SCREEN -> "Màn hình đen quá lâu. Hãy đóng hẳn game, mở lại rồi bấm Tiếp tục"
+        HaltCause.GAME_FROZEN -> "Đồng hồ trận đứng yên, game có thể đã treo. Nếu game vẫn chạy thì vùng Đồng hồ trận đang khoanh sai chỗ"
+        HaltCause.CHESTS_NOT_FOUND -> "Không nhận ra rương nào. Hãy chụp màn hình này rồi khoanh từng rương ở mục Căn chỉnh"
         HaltCause.RECOGNITION_FAILED -> "Không đọc được chỉ số nhiều đối thủ liên tiếp"
         HaltCause.METRIC_NOT_CONFIRMED -> "Chưa chọn chỉ số nào là chỉ số phòng thủ"
         HaltCause.UNSAFE_BUTTON -> "Nút có chi phí không cho phép hoặc không xác định"

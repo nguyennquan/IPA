@@ -68,7 +68,10 @@ class AppScreensTest {
     }
 
     @Test fun backLeadsToTheDashboardFirst() {
-        go(Place.LOGS)
+        // Trên điện thoại cầm dọc, hàng tab dài hơn màn hình nên tab đang mở phải tự hiện ra.
+        Phone.resize(2400, 1080)
+        Phone.hold(upright = true)
+        go(Place.PERMISSIONS)
         Phone.shell("input keyevent ${KeyEvent.KEYCODE_BACK}")
         awaitTrue("về Bảng chính") { Phone.nodes().any { it.text?.toString() == Place.DASHBOARD.title && it.isChosen } }
         assertEquals(Phone.context.packageName, Phone.frontPackage())

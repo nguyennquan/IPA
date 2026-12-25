@@ -33,6 +33,13 @@ adb install -r -t "$(one 'RR2-Auto-Farmer-v*.apk')" &&
   adb install -r -t "$(one '*androidTest*.apk')" &&
   adb install -r -t "${visible[@]}" "$(one 'simulator-*.apk')" || { echo "::error title=Emulator API $api::Không cài được APK"; exit 1; }
 adb shell dumpsys package "$app" | tr -d '\r' | grep -E 'versionName|versionCode|primaryCpuAbi|firstInstallTime' | tee -a "$out/device.txt"
+installed=$(adb shell pm path "$app" | tr -d '\r' | head -1); installed=${installed#package:}
+echo "Dung lượng sau khi cài: $(adb shell du -sh "${installed%/*}" 2>/dev/null | tr -d '\r' | cut -f1)" | tee -a "$out/device.txt"
+
+# Máy ảo vừa bật còn bận nên app của hệ thống hay bị báo "không phản hồi", và hộp thoại đó che mất app đang thử.
+# Cài đặt này chỉ có hiệu lực sau một lần đổi cấu hình màn hình. ANR của chính app vẫn bị bắt qua logcat.
+adb shell settings put global hide_error_dialogs 1
+adb shell wm density 400; sleep 5; adb shell wm density reset; sleep 15
 
 adb logcat -G 16M; adb logcat -c
 adb logcat -v threadtime > "$out/logcat.txt" & logger=$!
@@ -42,6 +49,9 @@ run() { # run <tên lần chạy> <lớp hoặc lớp#test> [tham số thêm cho
   local name=$1 class=$2; shift 2
   if [ -n "${ONLY:-}" ] && ! [[ $class =~ $ONLY ]]; then return; fi
   echo "$(date +%T) $name"
+  # `am instrument` buộc dừng app trước khi chạy. Nếu lúc đó hệ thống đang kết nối dịch vụ Trợ năng của app thì
+  # Android kẹt lại ở bước kết nối, nên phải tắt dịch vụ trước; từng test sẽ tự bật lại.
+  adb shell settings delete secure enabled_accessibility_services > /dev/null; sleep 2
   timeout 5400 adb shell am instrument -w -r -e class "$app.$class" -e patience "${PATIENCE:-1}" "$@" \
     "$app.test/$app.testing.SimulationTestRunner" > "$out/raw/$name.txt" 2>&1
 }

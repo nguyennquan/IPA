@@ -67,21 +67,25 @@ class StabilityTest {
             SystemClock.sleep(500)
         }
         val told = rig.ui.stats
-        val quarter = maxOf(1, samples.size / 4); val early = samples.take(quarter); val late = samples.takeLast(quarter)
+        val ending = "Chạy ${(SystemClock.elapsedRealtime() - started) / 60_000} phút, kết thúc vì ${rig.ui.engine.cause} ${rig.ui.engine.message}\n" +
+            "${told.battles} trận, ${told.loops} vòng, ${told.recoveries} lần khôi phục, ${told.recognitionErrors} lỗi nhận diện, $turn sự cố được chen vào"
+        assertTrue("dừng quá sớm nên chưa đủ mẫu đo. $ending", samples.size >= 8)
+        val quarter = samples.size / 4; val early = samples.take(quarter); val late = samples.takeLast(quarter)
         fun growth(value: (Sample) -> Double) = late.map(value).sorted()[quarter / 2] - early.map(value).sorted()[quarter / 2]
         Evidence.write(
             "do-on-dinh.csv",
             "giay,tong_mb,java_mb,native_mb,luong,file_mo,cpu_phan_tram,tran\n" +
                 samples.joinToString("\n") { "${it.second},${"%.1f,%.1f,%.1f".format(java.util.Locale.ROOT, it.totalMb, it.javaMb, it.nativeMb)},${it.threads},${it.files},${"%.0f".format(java.util.Locale.ROOT, it.cpuPercent)},${it.battles}" },
         )
+        fun change(what: String, unit: String = " MB", value: (Sample) -> Double) = "$what ${"%+.1f".format(growth(value))}$unit"
+        val changes = listOf(
+            change("tổng") { it.totalMb }, change("Java") { it.javaMb }, change("native") { it.nativeMb },
+            change("luồng", "") { it.threads.toDouble() }, change("file mở", "") { it.files.toDouble() },
+        )
         Evidence.write(
             "do-on-dinh.txt",
-            """
-            Chạy ${(SystemClock.elapsedRealtime() - started) / 60_000} phút, kết thúc vì ${rig.ui.engine.cause} ${rig.ui.engine.message}
-            ${told.battles} trận, ${told.loops} vòng, ${told.recoveries} lần khôi phục, ${told.recognitionErrors} lỗi nhận diện, $turn sự cố được chen vào
-            So nhóm mẫu đầu và nhóm mẫu cuối: tổng ${"%+.1f".format(growth { it.totalMb })} MB, Java ${"%+.1f".format(growth { it.javaMb })} MB, native ${"%+.1f".format(growth { it.nativeMb })} MB, luồng ${"%+.0f".format(growth { it.threads.toDouble() })}, file mở ${"%+.0f".format(growth { it.files.toDouble() })}
-            CPU trung bình ${"%.0f".format(samples.drop(1).map { it.cpuPercent }.average())}% của một nhân; bộ nhớ cao nhất ${"%.0f".format(samples.maxOf { it.totalMb })} MB
-            """.trimIndent(),
+            "$ending\nNhóm mẫu cuối so với nhóm mẫu đầu: ${changes.joinToString()}\n" +
+                "CPU trung bình ${"%.0f".format(samples.drop(1).map { it.cpuPercent }.average())}% của một nhân; bộ nhớ cao nhất ${"%.0f".format(samples.maxOf { it.totalMb })} MB",
         )
         assertEquals("${rig.ui.engine.message}", HaltCause.TIME_LIMIT, rig.ui.engine.cause)
         assertEquals(emptyList<String>(), Simulator.journal.forbidden)

@@ -9,16 +9,14 @@ import kotlin.math.sin
 /**
  * Dẫn hero về phía cổng thành bằng phản hồi, không dựa vào bản đồ dựng sẵn.
  *
- * Giữ nguyên hướng khi thanh tiến độ còn tăng (hoặc nền còn trôi). Khi đứng yên quá lâu thì thử lần lượt các hướng
- * khác quanh hướng cũ và giữ hướng đầu tiên làm hero tiến lên.
+ * Giữ nguyên hướng khi nền còn trôi. Khi đứng yên quá lâu thì thử lần lượt các hướng khác quanh hướng cũ và giữ hướng
+ * đầu tiên làm hero đi được.
  */
 class HeroController(private val frame: FrameSize, private val initialHeadingDegrees: Float = DEFAULT_HEADING) {
     private var baseHeading = initialHeadingDegrees
     private var heading = initialHeadingDegrees
     private var sweepIndex = -1
-    private var bestProgress = -1f
     private var lastAdvanceMs: Long? = null
-    private var lastProgressMs: Long? = null
     private var headingSinceMs = 0L
 
     val isStuck: Boolean get() = sweepIndex >= 0
@@ -29,10 +27,8 @@ class HeroController(private val frame: FrameSize, private val initialHeadingDeg
         val previous = lastAdvanceMs
         if (previous == null) {
             lastAdvanceMs = now
-            lastProgressMs = now
             headingSinceMs = now
-            hud.progress?.let { bestProgress = it }
-        } else if (hasAdvanced(hud, now)) {
+        } else if (hud.motion?.isMoving == true) {
             lastAdvanceMs = now
             baseHeading = heading
             sweepIndex = -1
@@ -41,19 +37,7 @@ class HeroController(private val frame: FrameSize, private val initialHeadingDeg
             val sinceHeading = now - maxOf(headingSinceMs, previous)
             if (sweepIndex < 0 && now - previous >= patience || sweepIndex >= 0 && sinceHeading >= TRY_MS) nextHeading(now)
         }
-        return pointAt(heading)
-    }
-
-    private fun hasAdvanced(hud: BattleHud, now: Long): Boolean {
-        val progress = hud.progress
-        if (progress != null && progress > bestProgress + PROGRESS_STEP) {
-            bestProgress = progress
-            lastProgressMs = now
-            return true
-        }
-        val moving = hud.motion?.let { it.confidence >= MOTION_CONFIDENCE && it.magnitude >= MOTION_PIXELS } ?: false
-        // Nền trôi chỉ là bằng chứng yếu: có thanh tiến độ mà nó không tăng thì hero có thể đang đi vòng.
-        return moving && (progress == null || now - (lastProgressMs ?: now) < WANDER_MS)
+        return pointAt(heading, hud.heroPosition ?: PointPx(frame.width * CENTER_X, frame.height * CENTER_Y))
     }
 
     private fun nextHeading(now: Long) {
@@ -62,28 +46,30 @@ class HeroController(private val frame: FrameSize, private val initialHeadingDeg
         headingSinceMs = now
     }
 
-    private fun pointAt(degrees: Float): PointPx {
+    private fun pointAt(degrees: Float, hero: PointPx): PointPx {
         val radians = Math.toRadians(degrees.toDouble())
         val radius = frame.height * RADIUS
+        val margin = frame.height * MARGIN
         return PointPx(
-            frame.width * CENTER_X + (radius * cos(radians)).toFloat(),
-            frame.height * CENTER_Y - (radius * sin(radians)).toFloat(),
+            (hero.x + (radius * cos(radians)).toFloat()).coerceIn(margin, frame.width - margin),
+            (hero.y - (radius * sin(radians)).toFloat()).coerceIn(margin, frame.height - margin),
         )
     }
 
     companion object {
         /** 0 là sang phải, 90 là lên trên. */
         const val DEFAULT_HEADING = 30f
+
+        /** Camera đi theo hero nên hero luôn ở gần giữa màn hình, trừ khi người dùng đánh dấu chỗ khác. */
         private const val CENTER_X = 0.5f
         private const val CENTER_Y = 0.46f
         private const val RADIUS = 0.30f
         private const val STALL_MS = 3_000L
         private const val FIGHT_PATIENCE_MS = 9_000L
         private const val TRY_MS = 2_000L
-        private const val WANDER_MS = 10_000L
-        private const val PROGRESS_STEP = 0.006f
-        private const val MOTION_CONFIDENCE = 0.3f
-        private const val MOTION_PIXELS = 2f
+
+        /** Không chạm sát mép, nơi Android dành cho cử chỉ của hệ thống. */
+        private const val MARGIN = 0.07f
         private val SWEEP = floatArrayOf(45f, -45f, 90f, -90f, 135f, -135f, 180f, 0f)
     }
 }

@@ -20,7 +20,7 @@ RESULTS = {0: PASSED, -1: FAILED, -2: FAILED, -3: "skipped", -4: "skipped"}
 
 def parse(text):
     """([(lớp, test, kết quả, chi tiết)], lý do nếu lần chạy không kết thúc bình thường)."""
-    tests, status, key, running, trouble = [], {}, None, None, None
+    tests, status, key, running, trouble, others = [], {}, None, None, None, []
     for line in text.splitlines():
         pair = re.match(r"INSTRUMENTATION_(?:STATUS|RESULT): (\w+)=(.*)", line)
         code = re.match(r"INSTRUMENTATION_STATUS_CODE: (-?\d+)", line)
@@ -43,9 +43,9 @@ def parse(text):
         elif key:
             status[key] += "\n" + line
         elif line.strip():
-            trouble = (trouble + "\n" if trouble else "") + line
+            others.append(line)  # thường là lời của driver đồ họa; chỉ đáng quan tâm khi lần chạy không kết thúc
     else:
-        trouble = trouble or "lần chạy bị ngắt giữa chừng"
+        trouble = "\n".join(others) or "lần chạy bị ngắt giữa chừng"
     if running:
         tests.append((*running, FAILED, f"Test không kết thúc. {trouble or ''}"))
     return tests, trouble

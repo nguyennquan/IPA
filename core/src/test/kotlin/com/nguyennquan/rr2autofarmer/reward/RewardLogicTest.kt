@@ -69,6 +69,13 @@ class RewardLogicTest {
         assertEquals(0, m.openedCount)
     }
 
+    @Test fun `a chamber where no chest is recognised is reported after a short while`() {
+        val m = manager()
+        assertEquals(listOf(ChestChoice.Wait, ChestChoice.Wait), listOf(m.next(chamber(), 1_000), m.next(chamber(), 8_000)))
+        assertEquals(ChestChoice.NotFound, m.next(chamber(), 12_000))
+        assertEquals("rương hiện ra muộn vẫn được mở", 100, m.pick(chamber(chest(100)), 13_000))
+    }
+
     @Test fun `paid chests are never opened`() =
         assertEquals(ChestChoice.Done, manager().next(chamber(chest(100, Cost.Gems(10)), chest(500, Cost.Gold(10))), 0))
 

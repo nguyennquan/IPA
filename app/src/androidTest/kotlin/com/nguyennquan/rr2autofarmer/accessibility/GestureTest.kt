@@ -52,7 +52,8 @@ class GestureTest {
         Simulator.start(Scene.TOUCHPAD)
         val frame = rig.app.capture.geometry.value!!.frame
         fun at(x: Float, y: Float) = PointPx(frame.width * x, frame.height * y)
-        assertTrue(runBlocking { hand.perform(Gesture.Combat(HeroMove(at(0.7f, 0.3f), 900), listOf(at(0.3f, 0.8f), at(0.6f, 0.8f), at(0.9f, 0.8f)))) })
+        val fight = Gesture.Combat(HeroMove(at(0.7f, 0.3f), 900), listOf(at(0.3f, 0.8f), at(0.6f, 0.8f), at(0.9f, 0.8f)))
+        awaitTrue("cử chỉ được gửi sau khi cửa sổ nổi nhường chỗ", 15) { runBlocking { hand.perform(fight) } }
         assertEquals("một ngón giữ và ba cú chạm", 4, Simulator.journal.touches)
     }
 

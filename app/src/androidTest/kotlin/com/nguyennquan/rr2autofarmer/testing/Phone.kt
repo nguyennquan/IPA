@@ -83,7 +83,8 @@ object Phone {
     /** Nút từ chối là button2 hoặc button3 tùy phiên bản Android. */
     private fun captureButton(allow: Boolean): AccessibilityNodeInfo? {
         val ids = if (allow) setOf("android:id/button1") else setOf("android:id/button2", "android:id/button3")
-        return nodes().firstOrNull { it.packageName == "com.android.systemui" && it.viewIdResourceName in ids && it.isEnabled }
+        // Lúc hộp thoại đang trượt vào, nút còn nằm ngoài màn hình và hệ thống báo một vùng rỗng hoặc ngược.
+        return nodes().firstOrNull { it.packageName == "com.android.systemui" && it.viewIdResourceName in ids && it.isEnabled && !it.bounds.isEmpty }
     }
 
     /** Trả lời hộp thoại xin ghi màn hình của hệ thống. */
@@ -102,6 +103,8 @@ object Phone {
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
         shell("svc power stayon true")
+        // Lần đầu có app chiếm toàn màn hình, Android phủ lời nhắc "Vuốt từ trên xuống để thoát" lên cả game.
+        shell("settings put secure immersive_mode_confirmations confirmed")
     }
 
     /** Đổi độ phân giải; [longSide] x [shortSide] là kích thước khi cầm ngang. Mật độ điểm ảnh theo máy thật cùng cỡ. */
@@ -161,7 +164,9 @@ object Phone {
 
     val AccessibilityNodeInfo.isChosen: Boolean get() = generateSequence(this) { it.parent }.any { it.isSelected }
 
-    val AccessibilityNodeInfo.area: RectPx get() = Rect().also(::getBoundsInScreen).let { RectPx(it.left, it.top, it.right, it.bottom) }
+    private val AccessibilityNodeInfo.bounds: Rect get() = Rect().also(::getBoundsInScreen)
+
+    val AccessibilityNodeInfo.area: RectPx get() = bounds.let { RectPx(it.left, it.top, it.right, it.bottom) }
 
     fun find(label: String): AccessibilityNodeInfo? = nodes().firstOrNull { it.label == label && it.isVisibleToUser }
 

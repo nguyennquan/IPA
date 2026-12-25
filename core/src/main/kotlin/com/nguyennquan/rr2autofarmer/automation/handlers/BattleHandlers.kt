@@ -3,6 +3,7 @@ package com.nguyennquan.rr2autofarmer.automation.handlers
 import com.nguyennquan.rr2autofarmer.automation.FarmSession
 import com.nguyennquan.rr2autofarmer.automation.GameState
 import com.nguyennquan.rr2autofarmer.automation.Gesture
+import com.nguyennquan.rr2autofarmer.automation.HaltCause
 import com.nguyennquan.rr2autofarmer.automation.HeroMove
 import com.nguyennquan.rr2autofarmer.automation.ObservationRequest
 import com.nguyennquan.rr2autofarmer.automation.StateHandler
@@ -56,7 +57,11 @@ internal object BattleHandler : StateHandler {
     private fun running(session: FarmSession, observation: ScreenObservation, state: GameState, now: Long): Step = when (observation.screen) {
         ScreenKind.BATTLE -> {
             observation.battle?.let { session.monitor.onHud(it, now) }
-            if (session.settings.autoBattle) Step.Go(GameState.CHECK_HERO_HEALTH, "nhịp chiến đấu") else Step.Wait()
+            when {
+                session.monitor.isFrozen(now) -> Step.Halt(HaltCause.GAME_FROZEN)
+                session.settings.autoBattle -> Step.Go(GameState.CHECK_HERO_HEALTH, "nhịp chiến đấu")
+                else -> Step.Wait()
+            }
         }
         // Khung hình đầu tiên của màn hình kết quả/hồi sinh: chờ khung thứ hai xác nhận.
         ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT, ScreenKind.REVIVE, ScreenKind.BATTLE_PAUSED -> Step.Wait()

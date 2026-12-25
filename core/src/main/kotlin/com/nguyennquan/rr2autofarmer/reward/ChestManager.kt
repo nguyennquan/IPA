@@ -20,6 +20,9 @@ sealed interface ChestChoice {
     /** Hết rương miễn phí. */
     data object Done : ChestChoice
 
+    /** Đang ở phòng rương mà không nhận ra rương nào, nên không biết là hết rương hay không nhìn thấy. */
+    data object NotFound : ChestChoice
+
     /** Có rương nhưng không rõ miễn phí hay trả phí: phải tạm dừng. */
     data object UnknownCost : ChestChoice
 }
@@ -37,12 +40,14 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
     private var pending: Known? = null
     private var pendingSince = 0L
     private var changedSince: Long? = null
+    private var emptySince: Long? = null
 
     val openedCount: Int get() = known.count { it.opened }
 
     fun beginVisit() {
         known.clear()
         pending = null
+        emptySince = null
     }
 
     fun next(observation: ScreenObservation, now: Long): ChestChoice {
@@ -57,9 +62,12 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
                 pending = null
             }
         }
-        val closed = observation.elements.filter { chest ->
-            chest.element == UiElement.CHEST && recall(chest).let { it == null || !it.opened && it.taps < MAX_TAPS }
+        val chests = observation.elements.filter { it.element == UiElement.CHEST }
+        if (chests.isEmpty() && known.isEmpty()) {
+            val since = emptySince ?: now.also { emptySince = it }
+            return if (now - since < APPEAR_MS) ChestChoice.Wait else ChestChoice.NotFound
         }
+        val closed = chests.filter { chest -> recall(chest).let { it == null || !it.opened && it.taps < MAX_TAPS } }
         val free = closed.filter { it.cost == Cost.None || it.cost == Cost.Free }
         return when {
             free.isNotEmpty() -> ChestChoice.Open(pick(free, observation.size.width / 2f))
@@ -100,6 +108,9 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
 
     private companion object {
         const val RESPONSE_MS = 6_000L
+
+        /** Phòng rương có hoạt cảnh mở đầu nên rương có thể hiện ra muộn. */
+        const val APPEAR_MS = 10_000L
 
         /** Hộp thoại vật phẩm có thể hiện sau khi nắp rương bật ra, nên chờ chừng này rồi mới chạm rương kế tiếp. */
         const val REVEAL_MS = 1_500L

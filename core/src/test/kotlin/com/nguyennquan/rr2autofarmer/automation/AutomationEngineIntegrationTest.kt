@@ -93,6 +93,22 @@ class AutomationEngineIntegrationTest {
         assertEquals(4, e.stats.chestsOpened); assertEquals(4 + 3 * 3, e.stats.earnedPearls)
     }
 
+    @Test fun `chests that are not recognised pause with advice instead of a long wait`() = runTest {
+        val g = game().apply { chestsRecognised = false }
+        val e = engine(g)
+        drive(e, 90_000)
+        assertEquals(HaltCause.CHESTS_NOT_FOUND, e.now.cause)
+        assertEquals(1, e.stats.battles); assertEquals(0, e.stats.recoveries)
+    }
+
+    @Test fun `a game that hangs in the middle of a battle pauses with its own reason`() = runTest {
+        val g = game().apply { hung = true }
+        val e = engine(g)
+        drive(e, 90_000)
+        assertEquals(HaltCause.GAME_FROZEN, e.now.cause)
+        assertFalse("không bấm thử để thoát", UiElement.PAUSE_BUTTON in g.tapped)
+    }
+
     @Test fun `opponents above the limit are never attacked`() = runTest {
         val g = game(cups = listOf(501, 1000, 9999, 700, 800, 900, 650))
         val e = engine(g, real.copy(maximumSearchesPerBattle = 5))

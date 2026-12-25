@@ -1,5 +1,6 @@
 package com.nguyennquan.rr2autofarmer.overlay
 
+import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
 import com.nguyennquan.rr2autofarmer.accessibility.GestureDispatcher
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.Gesture
@@ -74,6 +75,16 @@ class OverlayTest {
         awaitTrue("ẩn khi app ở trước") { !overlay.isShown }
         Phone.open(Simulator.PACKAGE)
         awaitTrue("hiện lại trên game") { overlay.isShown }
+    }
+
+    @Test fun aServiceThatWasJustTurnedOffDoesNotCrashTheApp() {
+        // Hệ thống thu hồi quyền vẽ ngay khi Trợ năng bị tắt, còn app chỉ được báo sau đó một chút.
+        val old = AccessibilityGestureService.connected.value!!
+        Phone.forbidAccessibility()
+        Phone.onMain { overlay.show(old) { } }
+        assertFalse(overlay.isShown)
+        Phone.allowAccessibility()
+        awaitTrue("cửa sổ nổi trở lại cùng dịch vụ") { overlay.isShown }
     }
 
     @Test fun movesAwayBeforeATapUnderIt() {

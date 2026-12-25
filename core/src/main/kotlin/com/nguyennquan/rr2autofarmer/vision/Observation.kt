@@ -73,14 +73,12 @@ data class SlotState(val index: Int, val bounds: RectPx, val ready: Boolean, val
 
 /** Độ dịch của nền giữa hai khung hình, dùng để biết hero có đang đi hay không. */
 data class CameraMotion(val dx: Float, val dy: Float, val confidence: Float) {
-    val magnitude: Float get() = kotlin.math.hypot(dx, dy)
+    val isMoving: Boolean get() = confidence >= 0.3f && kotlin.math.hypot(dx, dy) >= 2f
 }
 
 data class BattleHud(
     val heroHealth: Float? = null,
-    val enemyCastleHealth: Float? = null,
-    /** Vị trí trên thanh tiến độ của trận, 0 là điểm xuất phát, 1 là cổng thành. */
-    val progress: Float? = null,
+    /** Chỗ hero đứng trên màn hình, do người dùng đánh dấu. */
     val heroPosition: PointPx? = null,
     val timerSeconds: Int? = null,
     val troops: List<SlotState> = emptyList(),
