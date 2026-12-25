@@ -65,7 +65,7 @@ class SpellController(private val settings: FarmSettings) {
         if (hasCast && now - lastCastMs < GAP_MS) return null
 
         val health = hud.heroHealth
-        val healSlot = settings.healSpellSlot
+        val healSlot = settings.healSpellSlot.takeIf { it > 0 } ?: hud.spells.firstOrNull { it.isHeal }?.index ?: 0
         if (healSlot > 0 && health != null && health * 100 < settings.healBelowPercent) {
             usable.firstOrNull { it.index == healSlot }?.let { return it }
         }

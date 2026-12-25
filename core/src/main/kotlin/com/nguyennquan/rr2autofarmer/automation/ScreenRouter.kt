@@ -17,9 +17,9 @@ object ScreenRouter {
         ScreenKind.REWARD -> GameState.CLAIM_REWARD
         ScreenKind.CHAMBER_OF_FORTUNE -> GameState.OPEN_CHEST
         ScreenKind.ITEM_FOUND -> GameState.COLLECT_ITEMS
-        ScreenKind.UNKNOWN, ScreenKind.BLACK, ScreenKind.LOGIN, ScreenKind.CONSENT, ScreenKind.BATTLE_PAUSED, ScreenKind.REVIVE,
+        ScreenKind.UNKNOWN, ScreenKind.BLACK, ScreenKind.POPUP, ScreenKind.LOGIN, ScreenKind.CONSENT, ScreenKind.BATTLE_PAUSED, ScreenKind.REVIVE,
         ScreenKind.CHAMBER_TRAP, ScreenKind.LEVEL_UP, ScreenKind.OFFER, ScreenKind.SHOP, ScreenKind.NO_FOOD, ScreenKind.NO_GOLD,
         ScreenKind.OPPONENT_UNAVAILABLE, ScreenKind.NO_OPPONENT, ScreenKind.CONNECTION_LOST, ScreenKind.MAINTENANCE,
-        ScreenKind.UPDATE_REQUIRED, ScreenKind.ACCOUNT_BLOCKED, ScreenKind.GENERIC_ERROR -> null
+        ScreenKind.UPDATE_REQUIRED, ScreenKind.ACCOUNT_BLOCKED, ScreenKind.FORCED_BREAK, ScreenKind.GENERIC_ERROR -> null
     }
 }

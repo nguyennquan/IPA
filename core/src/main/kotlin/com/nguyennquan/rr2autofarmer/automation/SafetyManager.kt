@@ -25,7 +25,7 @@ enum class HaltCause {
     USER, ACCESSIBILITY_LOST, CAPTURE_LOST, SCREEN_LOCKED, GAME_NOT_FOREGROUND, GAME_NOT_INSTALLED, LOW_BATTERY, OVERHEATED,
     UNKNOWN_SCREEN, RECOGNITION_FAILED, METRIC_NOT_CONFIRMED, UNSAFE_BUTTON,
     OUT_OF_FOOD, OUT_OF_GOLD, GOLD_LIMIT, SEARCH_LIMIT, BATTLE_LIMIT, TIME_LIMIT, PEARL_GOAL, TOO_MANY_LOSSES,
-    MAINTENANCE, UPDATE_REQUIRED, LOGGED_OUT, ACCOUNT_BLOCKED, RECOVERY_FAILED, INTERNAL_ERROR,
+    MAINTENANCE, UPDATE_REQUIRED, LOGGED_OUT, ACCOUNT_BLOCKED, FORCED_BREAK, RECOVERY_FAILED, INTERNAL_ERROR,
 }
 
 sealed interface DeviceVerdict {
@@ -94,7 +94,7 @@ class SafetyManager(private val settings: FarmSettings) {
         )
         val leaving = setOf(GameState.RETURN_TO_MENU, GameState.RECOVERY)
         val dismissible = setOf(
-            ScreenKind.OFFER, ScreenKind.SHOP, ScreenKind.OPPONENT, ScreenKind.NO_FOOD, ScreenKind.NO_GOLD, ScreenKind.LEVEL_UP,
+            ScreenKind.POPUP, ScreenKind.OFFER, ScreenKind.SHOP, ScreenKind.OPPONENT, ScreenKind.NO_FOOD, ScreenKind.NO_GOLD, ScreenKind.LEVEL_UP,
             ScreenKind.OPPONENT_UNAVAILABLE, ScreenKind.NO_OPPONENT, ScreenKind.GENERIC_ERROR, ScreenKind.REWARD, ScreenKind.ITEM_FOUND,
         )
         val errors = setOf(ScreenKind.GENERIC_ERROR, ScreenKind.OPPONENT_UNAVAILABLE, ScreenKind.NO_OPPONENT, ScreenKind.CONNECTION_LOST)

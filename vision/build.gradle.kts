@@ -23,6 +23,7 @@ dependencies {
 }
 
 tasks.test {
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
     // Thư mục asset đã giải nén từ game, CHỈ có trên máy phân tích. Không có thì các test đó tự bỏ qua (SKIPPED).
     System.getenv("RR2_ASSETS_DIR")?.let { environment("RR2_ASSETS_DIR", it) }
 }

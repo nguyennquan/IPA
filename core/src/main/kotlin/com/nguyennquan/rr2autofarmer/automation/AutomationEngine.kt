@@ -321,7 +321,7 @@ class AutomationEngine(
         session.observation = seen
         gate.onScreen(seen.screen)
         if (seen.screen == ScreenKind.BATTLE) battleFrameMs = now()
-        session.unknownSinceMs = if (seen.screen == ScreenKind.UNKNOWN || seen.screen == ScreenKind.BLACK) session.unknownSinceMs ?: now() else null
+        session.unknownSinceMs = if (seen.screen in unclear) session.unknownSinceMs ?: now() else null
     }
 
     private fun publish() = state.update { previous ->
@@ -361,6 +361,7 @@ class AutomationEngine(
         const val NO_FRAME_LIMIT_MS = 8_000L
         const val MIN_BATTLE_GAP_MS = 20L
         const val MAX_RECOVERY_STREAK = 6
+        val unclear = setOf(ScreenKind.UNKNOWN, ScreenKind.BLACK, ScreenKind.POPUP)
         val expectedEndings = setOf(HaltCause.USER, HaltCause.BATTLE_LIMIT, HaltCause.TIME_LIMIT, HaltCause.PEARL_GOAL)
 
         val handlers: Map<GameState, StateHandler> = GameState.entries.filter { it !in GameState.RESTING }.associateWith { state ->

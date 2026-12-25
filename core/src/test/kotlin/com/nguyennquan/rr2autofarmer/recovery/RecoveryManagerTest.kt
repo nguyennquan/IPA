@@ -39,6 +39,19 @@ class RecoveryManagerTest {
         assertEquals(UiElement.NO_BUTTON, tapOn(recovery.plan(see(ScreenKind.OFFER, UiElement.YES_BUTTON, UiElement.NO_BUTTON), true, 0)))
     }
 
+    @Test fun `an unidentified popup is closed only after it stays on screen`() {
+        val popup = see(ScreenKind.POPUP, UiElement.OK_BUTTON, UiElement.CLOSE_BUTTON)
+        assertTrue("hộp thoại có thể chỉ đang chuyển cảnh", recovery.plan(popup, true, 1_000) is RecoveryStep.Wait)
+        assertEquals(UiElement.CLOSE_BUTTON, tapOn(recovery.plan(popup, true, 4_000)))
+        val noCross = see(ScreenKind.POPUP, UiElement.OK_BUTTON)
+        assertTrue("nút OK của hộp thoại lạ không an toàn", recovery.plan(noCross, true, 5_000) is RecoveryStep.Wait)
+    }
+
+    @Test fun `a forced break is respected`() {
+        val halt = recovery.plan(see(ScreenKind.FORCED_BREAK, UiElement.OK_BUTTON), true, 0) as RecoveryStep.Halt
+        assertEquals(HaltCause.FORCED_BREAK, halt.cause); assertFalse(halt.resumable)
+    }
+
     @Test fun `a popup without a safe button waits and then asks the user`() {
         val offer = see(ScreenKind.OFFER, UiElement.BUY_BUTTON, UiElement.YES_BUTTON)
         assertTrue(recovery.plan(offer, true, 1_000) is RecoveryStep.Wait)

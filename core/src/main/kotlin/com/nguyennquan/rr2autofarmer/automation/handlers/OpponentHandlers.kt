@@ -43,6 +43,10 @@ internal object SearchHandler : StateHandler {
                 skip?.sawSearching = true
                 return Step.Wait()
             }
+            ScreenKind.POPUP -> {
+                skip?.sawSearching = true
+                return session.follow(state)
+            }
             ScreenKind.OPPONENT -> Unit
             else -> return session.follow(state)
         }

@@ -68,6 +68,7 @@ val HaltCause.label: String
         HaltCause.UPDATE_REQUIRED -> "Game yêu cầu cập nhật"
         HaltCause.LOGGED_OUT -> "Game cần bạn đăng nhập hoặc xác nhận"
         HaltCause.ACCOUNT_BLOCKED -> "Game báo tài khoản bị khóa"
+        HaltCause.FORCED_BREAK -> "Game yêu cầu nghỉ giải lao"
         HaltCause.RECOVERY_FAILED -> "Không tự khôi phục được"
         HaltCause.INTERNAL_ERROR -> "Lỗi trong app"
     }
@@ -76,6 +77,7 @@ val ScreenKind.label: String
     get() = when (this) {
         ScreenKind.UNKNOWN -> "chưa nhận ra"
         ScreenKind.BLACK -> "đen"
+        ScreenKind.POPUP -> "hộp thoại chưa rõ"
         ScreenKind.LOADING -> "đang tải"
         ScreenKind.CONNECTING -> "đang kết nối"
         ScreenKind.DOWNLOADING -> "tải tài nguyên"
@@ -105,6 +107,7 @@ val ScreenKind.label: String
         ScreenKind.MAINTENANCE -> "bảo trì"
         ScreenKind.UPDATE_REQUIRED -> "cần cập nhật game"
         ScreenKind.ACCOUNT_BLOCKED -> "tài khoản bị khóa"
+        ScreenKind.FORCED_BREAK -> "game bắt nghỉ giải lao"
         ScreenKind.GENERIC_ERROR -> "thông báo lỗi"
     }
 

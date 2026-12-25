@@ -51,13 +51,15 @@ data class FarmSettings(
     val maximumBattleSeconds: Int = 240,
     val confidenceThreshold: Float = 0.80f,
     val framesRequired: Int = 3,
+    /** Bắt buộc hai bộ đọc số (ML Kit và font của game) cùng ra một kết quả thì mới tin. */
+    val requireTwoReaders: Boolean = true,
     val captureIntervalMs: Int = 400,
     val performanceMode: PerformanceMode = PerformanceMode.BALANCED,
     val maximumBatteryTemperatureC: Float = 45f,
 
     val troopPriority: List<Int> = listOf(1, 2, 3),
     val spellOrder: List<Int> = listOf(1, 2, 3),
-    /** Ô phép hồi máu (1..3), 0 nghĩa là không có. */
+    /** Ô phép hồi máu (1..3); 0 nghĩa là để app tự nhận ra bằng icon. */
     val healSpellSlot: Int = 0,
     val healBelowPercent: Int = 45,
     val chestOrder: ChestOrder = ChestOrder.LEFT_TO_RIGHT,

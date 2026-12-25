@@ -56,6 +56,19 @@ class BattleControllersTest {
     @Test fun `a ready spell is cast during a fight`() =
         assertEquals(1, spells().choose(hud(true, true, true), fighting = true, now = 5_000)?.index)
 
+    @Test fun `a heal spell recognised by its icon is used first without any setting`() {
+        val hud = BattleHud(spells = listOf(slot(1, true), slot(2, true).copy(isHeal = true)), heroHealth = 0.2f)
+        assertEquals(2, spells().choose(hud, fighting = false, now = 5_000)?.index)
+        assertEquals("máu đầy thì không phí phép hồi máu", 1, spells().choose(hud.copy(heroHealth = 1f), fighting = true, now = 5_000)?.index)
+        val onlyHeal = BattleHud(spells = listOf(slot(2, true).copy(isHeal = true)), heroHealth = 1f)
+        assertNull(spells().choose(onlyHeal, fighting = true, now = 5_000))
+    }
+
+    @Test fun `the heal slot chosen by the user wins over the recognised one`() {
+        val hud = BattleHud(spells = listOf(slot(1, true), slot(2, true).copy(isHeal = true)), heroHealth = 0.2f)
+        assertEquals(1, spells(FarmSettings(healSpellSlot = 1)).choose(hud, fighting = false, now = 5_000)?.index)
+    }
+
     @Test fun `a spell on cooldown is not touched`() =
         assertNull(spells().choose(hud(false, false, false), fighting = true, now = 5_000))
 

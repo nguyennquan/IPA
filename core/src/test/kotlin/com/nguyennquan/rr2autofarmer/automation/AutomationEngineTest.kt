@@ -155,6 +155,32 @@ class AutomationEngineTest {
         assertEquals(1, e.stats.battles)
     }
 
+    @Test fun `an unidentified popup is closed by its cross and the loop goes on`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000) {
+            kotlinx.coroutines.delay(6_000)
+            g.overlayElements = listOf(g.button(UiElement.OK_BUTTON, 600), g.button(UiElement.CLOSE_BUTTON, 1100))
+            g.overlay = ScreenKind.POPUP
+        }
+        assertTrue(UiElement.CLOSE_BUTTON in g.tapped); assertFalse(UiElement.OK_BUTTON in g.tapped)
+        assertEquals(1, e.stats.battles)
+    }
+
+    @Test fun `a popup that is still drawing its content is not closed`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000) {
+            repeat(6) {
+                kotlinx.coroutines.delay(4_000)
+                g.overlayElements = listOf(g.button(UiElement.CLOSE_BUTTON, 1100)); g.overlay = ScreenKind.POPUP
+                kotlinx.coroutines.delay(1_200)
+                if (g.overlay == ScreenKind.POPUP) g.overlay = null
+            }
+        }
+        assertFalse(UiElement.CLOSE_BUTTON in g.tapped); assertEquals(1, e.stats.battles)
+    }
+
     @Test fun `a lost connection is retried and the loop goes on`() = runTest {
         val g = game()
         val e = engine(g, real.copy(maximumBattles = 1))

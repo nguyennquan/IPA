@@ -94,10 +94,18 @@ internal fun FarmSession.follow(state: GameState): Step {
     val target = ScreenRouter.stateFor(screen)
     return when {
         screen == ScreenKind.UNKNOWN || screen == ScreenKind.BLACK -> waitUnknown(state)
+        screen == ScreenKind.POPUP -> waitPopup(state)
         target == state -> Step.Wait()
         target != null && target in Transitions.from(state) -> Step.Go(target, "thấy màn hình ${screen.label}")
         else -> Step.Go(GameState.RECOVERY, "màn hình ${screen.label} không thuộc bước ${state.label}")
     }
+}
+
+/** Hộp thoại chưa rõ nội dung: có thể đang vẽ dở (nhất là lúc tìm đối thủ), chờ rồi mới coi là sự cố. */
+private fun FarmSession.waitPopup(state: GameState): Step {
+    val since = unknownSinceMs ?: return Step.Wait()
+    val limit = if (state == GameState.SEARCH_OPPONENT) 20_000L else 4_000L
+    return if (now() - since < limit) Step.Wait() else Step.Go(GameState.RECOVERY, "hộp thoại lạ quá ${limit / 1000} giây")
 }
 
 /** Màn hình lạ: chờ hiệu ứng chuyển cảnh, quá lâu thì dừng. Không nhấn gì cả. */

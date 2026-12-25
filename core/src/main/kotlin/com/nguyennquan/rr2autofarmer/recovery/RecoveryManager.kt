@@ -59,6 +59,7 @@ class RecoveryManager(private val settings: FarmSettings) {
             ScreenKind.MAINTENANCE -> halt(HaltCause.MAINTENANCE, resumable = false)
             ScreenKind.UPDATE_REQUIRED -> halt(HaltCause.UPDATE_REQUIRED, resumable = false)
             ScreenKind.ACCOUNT_BLOCKED -> halt(HaltCause.ACCOUNT_BLOCKED, resumable = false)
+            ScreenKind.FORCED_BREAK -> halt(HaltCause.FORCED_BREAK, resumable = false)
             ScreenKind.LOGIN, ScreenKind.CONSENT -> halt(HaltCause.LOGGED_OUT)
             ScreenKind.NO_FOOD -> halt(HaltCause.OUT_OF_FOOD)
             ScreenKind.NO_GOLD -> halt(HaltCause.OUT_OF_GOLD)
@@ -75,6 +76,9 @@ class RecoveryManager(private val settings: FarmSettings) {
             ScreenKind.BLACK ->
                 if (now - screenSince < BLACK_LIMIT_MS) RecoveryStep.Wait(1_000, "màn hình đen") else RecoveryStep.Relaunch("màn hình đen quá lâu")
             ScreenKind.UNKNOWN -> patience(observation, now)
+            // Chưa biết nội dung nên chỉ dùng đúng nút đóng, và chỉ khi hộp thoại đã đứng yên.
+            ScreenKind.POPUP ->
+                if (now - screenSince < POPUP_SETTLE_MS) RecoveryStep.Wait(500, "hộp thoại vừa hiện") else press(observation, now, UiElement.CLOSE_BUTTON)
             else -> resume(ScreenRouter.stateFor(screen) ?: return patience(observation, now), screen)
         }
     }
@@ -107,6 +111,7 @@ class RecoveryManager(private val settings: FarmSettings) {
         const val MAX_RELAUNCHES = 3
         const val BLACK_LIMIT_MS = 30_000L
         const val UNKNOWN_LIMIT_MS = 15_000L
+        const val POPUP_SETTLE_MS = 3_000L
         const val FIRST_RECONNECT_MS = 3_000L
     }
 }

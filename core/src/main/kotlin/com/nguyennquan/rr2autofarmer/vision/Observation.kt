@@ -7,6 +7,9 @@ import com.nguyennquan.rr2autofarmer.core.PointPx
 /** Màn hình game mà bộ nhận diện phân biệt được. */
 enum class ScreenKind {
     UNKNOWN, BLACK,
+
+    /** Hộp thoại chưa rõ nội dung nhưng thấy nút đóng (X) của game. */
+    POPUP,
     LOADING, CONNECTING, DOWNLOADING, LOGIN, CONSENT,
     MAIN_MENU, SEARCHING, OPPONENT,
     BATTLE_LOADING, BATTLE, BATTLE_PAUSED, REVIVE,
@@ -14,7 +17,7 @@ enum class ScreenKind {
     CHAMBER_OF_FORTUNE, CHAMBER_TRAP, ITEM_FOUND,
     LEVEL_UP, OFFER, SHOP,
     NO_FOOD, NO_GOLD, OPPONENT_UNAVAILABLE, NO_OPPONENT,
-    CONNECTION_LOST, MAINTENANCE, UPDATE_REQUIRED, ACCOUNT_BLOCKED, GENERIC_ERROR,
+    CONNECTION_LOST, MAINTENANCE, UPDATE_REQUIRED, ACCOUNT_BLOCKED, FORCED_BREAK, GENERIC_ERROR,
 }
 
 /** Thành phần giao diện mà bộ nhận diện báo vị trí. */
@@ -58,8 +61,8 @@ enum class NumberField {
 
 data class NumberReading(val value: Int?, val confidence: Float, val raw: String)
 
-/** Một ô quân hoặc ô phép. [ready] chỉ đúng khi ô sáng và không còn đếm hồi chiêu. */
-data class SlotState(val index: Int, val bounds: RectPx, val ready: Boolean, val confidence: Float)
+/** Một ô quân hoặc ô phép. [ready] chỉ đúng khi ô sáng và không còn đếm hồi chiêu. [isHeal]: nhận ra icon phép hồi máu. */
+data class SlotState(val index: Int, val bounds: RectPx, val ready: Boolean, val confidence: Float, val isHeal: Boolean = false)
 
 /** Độ dịch của nền giữa hai khung hình, dùng để biết hero có đang đi hay không. */
 data class CameraMotion(val dx: Float, val dy: Float, val confidence: Float) {
