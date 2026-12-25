@@ -306,6 +306,24 @@ class AutomationEngineTest {
         assertEquals(2, e.stats.battles); assertEquals(2, e.stats.wins); assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
     }
 
+    @Test fun `a stop chosen by the user is not shown as a problem`() = runTest {
+        val g = game()
+        val paused = engine(g)
+        var reason = ""
+        drive(paused, 20_000) {
+            kotlinx.coroutines.delay(8_000)
+            g.status = g.status.copy(gameInForeground = false)
+            kotlinx.coroutines.delay(6_000)
+            reason = paused.now.message
+        }
+        assertTrue(reason.isNotEmpty())
+        assertEquals(GameState.STOPPED, paused.now.state); assertEquals("", paused.now.message)
+
+        val running = engine(game())
+        drive(running, 5_000)
+        assertEquals(HaltCause.USER, running.now.cause); assertEquals("", running.now.message)
+    }
+
     @Test fun `missing permission is reported before anything starts`() = runTest {
         val g = game().apply { status = status.copy(accessibilityReady = false) }
         val e = engine(g)

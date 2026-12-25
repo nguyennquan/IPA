@@ -46,6 +46,14 @@ class ScreenClassifierTest {
         }
     }
 
+    /** Hộp thoại này chụp được trên game thật 12.11.0 khi máy chủ không trả lời; chạm nút thì game kết nối lại. */
+    @Test fun `unreachable server dialog offers retry`() {
+        for (guess in listOf(screen("Please check your internet connection", "Take me back!"), screen("Vui lòng kiểm tra kết nối internet của bạn", "Hãy đưa tôi trở lại!"))) {
+            assertEquals(ScreenKind.CONNECTION_LOST, guess.screen)
+            assertTrue(guess.element(UiElement.RETRY_BUTTON) != null)
+        }
+    }
+
     @Test fun `network loss offers retry`() {
         val guess = screen("Mất kết nối", "Thử lại")
         assertEquals(ScreenKind.CONNECTION_LOST, guess.screen)

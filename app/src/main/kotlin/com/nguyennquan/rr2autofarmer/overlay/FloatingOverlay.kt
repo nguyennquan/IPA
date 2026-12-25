@@ -1,16 +1,13 @@
 package com.nguyennquan.rr2autofarmer.overlay
 
+import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.PixelFormat
-import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
-import android.util.DisplayMetrics
-import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -31,23 +28,25 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
+import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import kotlin.math.abs
 
 /**
  * Cửa sổ nổi trên game: kéo để dời, tự tránh chỗ app sắp chạm, và luôn báo vùng nó che để bộ nhận diện bỏ qua vùng đó.
  *
- * Cửa sổ không nhận bàn phím nên game vẫn là ứng dụng đang ở trước.
+ * Cửa sổ thuộc về dịch vụ Trợ năng: không cần thêm quyền "Hiển thị trên ứng dụng khác" (Android Go không cấp quyền đó cho
+ * app nào), và tự biến mất khi dịch vụ bị tắt. Cửa sổ không nhận bàn phím nên game vẫn là ứng dụng đang ở trước.
  */
-class FloatingOverlay(private val context: Context) {
-    private val windows = context.getSystemService(WindowManager::class.java)
-    private val displays = context.getSystemService(DisplayManager::class.java)
+class FloatingOverlay(context: Context) {
+    private val screen = RealDisplay(context)
     private val main = Handler(Looper.getMainLooper())
     private val margin = (MARGIN_DP * context.resources.displayMetrics.density).toInt()
+    private var windows: WindowManager? = null
     private var root: DragLayout? = null
     private var owner: Owner? = null
+    private val veils = HashSet<Veil>()
 
     /** Vùng đang che và vùng vừa rời đi, vì ảnh chụp có thể còn hiện vị trí cũ thêm vài khung hình. */
     @Volatile private var area: RectPx? = null
@@ -65,49 +64,54 @@ class FloatingOverlay(private val context: Context) {
     val isShown: Boolean get() = area != null
 
     private val params = LayoutParams(
-        LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_APPLICATION_OVERLAY,
+        LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         title = "RR2 Auto Farmer"
+        y = screen.size.height / 3
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
-    /** @return `false` nếu người dùng chưa cho phép hiển thị trên ứng dụng khác. */
     @MainThread
-    fun show(content: @Composable () -> Unit): Boolean {
-        if (root != null) return true
-        if (!Settings.canDrawOverlays(context)) return false
+    fun show(service: AccessibilityService, content: @Composable () -> Unit) {
+        hide()
         val life = Owner().also { owner = it }
-        val view = DragLayout(context, ::dragBy, ::snapInside)
-        view.addView(ComposeView(context).apply { setContent(content) })
+        val view = DragLayout(service, ::dragBy, ::snapInside)
+        view.addView(ComposeView(service).apply { setContent(content) })
         view.setViewTreeLifecycleOwner(life)
         view.setViewTreeSavedStateRegistryOwner(life)
         view.alpha = opacity
         view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> main.post(::track) }
-        params.x = 0
-        params.y = displaySize().height / 3
-        windows.addView(view, params)
+        windows = service.getSystemService(WindowManager::class.java).also { it.addView(view, params) }
         root = view
+        applyVeil()
         life.resume()
-        return true
     }
 
     @MainThread
     fun hide() {
-        root?.let(windows::removeViewImmediate)
+        root?.let { windows?.removeViewImmediate(it) }
         owner?.destroy()
+        windows = null
         root = null
         owner = null
         area = null
         left = null
     }
 
-    /** Tạm ẩn trong lúc chụp ảnh căn chỉnh để ảnh không dính cửa sổ này. */
+    /** Những lúc cửa sổ phải tạm ẩn. */
+    enum class Veil { TAKING_PICTURE, LOCKED, OWN_APP_IN_FRONT }
+
     @MainThread
-    fun veil(on: Boolean) {
-        root?.visibility = if (on) View.INVISIBLE else View.VISIBLE
+    fun veil(reason: Veil, on: Boolean) {
+        if (if (on) veils.add(reason) else veils.remove(reason)) applyVeil()
+    }
+
+    private fun applyVeil() {
+        root?.visibility = if (veils.isEmpty()) View.VISIBLE else View.INVISIBLE
+        main.post(::track)
     }
 
     /** Các vùng, theo tọa độ màn hình, mà bộ nhận diện phải bỏ qua. Gọi được từ mọi luồng. */
@@ -122,7 +126,7 @@ class FloatingOverlay(private val context: Context) {
      */
     fun makeWay(points: List<PointPx>): Boolean {
         val window = area ?: return false
-        val free = OverlayPlacement.makeWay(window, points, displaySize(), margin)
+        val free = OverlayPlacement.makeWay(window, points, screen.size, margin)
         if (free == window) return false
         main.post { if (free == null) collapsed = true else moveTo(free.left, free.top) }
         return true
@@ -132,7 +136,7 @@ class FloatingOverlay(private val context: Context) {
     @MainThread
     fun snapInside() {
         val view = root ?: return
-        val inside = OverlayPlacement.keepInside(RectPx(params.x, params.y, params.x + view.width, params.y + view.height), displaySize())
+        val inside = OverlayPlacement.keepInside(RectPx(params.x, params.y, params.x + view.width, params.y + view.height), screen.size)
         moveTo(inside.left, inside.top)
     }
 
@@ -144,7 +148,7 @@ class FloatingOverlay(private val context: Context) {
             area?.let { left = it to SystemClock.elapsedRealtime() }
             params.x = x
             params.y = y
-            windows.updateViewLayout(view, params)
+            windows?.updateViewLayout(view, params)
         }
         main.post(::track)
     }
@@ -152,15 +156,9 @@ class FloatingOverlay(private val context: Context) {
     private fun track() {
         val view = root ?: return
         val at = IntArray(2).also(view::getLocationOnScreen)
-        area = if (view.width > 0) RectPx(at[0], at[1], at[0] + view.width, at[1] + view.height) else null
-        val size = displaySize()
+        area = if (view.width > 0 && veils.isEmpty()) RectPx(at[0], at[1], at[0] + view.width, at[1] + view.height) else null
+        val size = screen.size
         if (area != null && (at[0] < 0 || at[1] < 0 || at[0] + view.width > size.width || at[1] + view.height > size.height) && !view.dragging) snapInside()
-    }
-
-    private fun displaySize(): FrameSize {
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION") displays.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
-        return FrameSize(metrics.widthPixels, metrics.heightPixels)
     }
 
     /** Nhận thao tác kéo từ mọi chỗ trong cửa sổ, kể cả trên nút, nhưng vẫn để cú chạm thường tới được nút. */

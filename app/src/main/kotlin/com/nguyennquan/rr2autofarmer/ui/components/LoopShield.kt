@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,8 +57,8 @@ fun LoopShield(stage: FarmStage?, pearls: String, caption: String, modifier: Mod
                 drawText(text, topLeft = labelAt(s, wall.towers[s.ordinal], text.size.width.toFloat(), text.size.height.toFloat()))
             }
         }
-        Column(Modifier.padding(bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(pearls, color = Palette.Pearl, style = MaterialTheme.typography.displayLarge)
+        Column(Modifier.padding(bottom = 26.dp).fillMaxWidth(0.38f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(pearls, color = Palette.Pearl, style = MaterialTheme.typography.displayLarge, maxLines = 1, softWrap = false)
             Text(caption, color = Palette.Mist, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
     }
@@ -69,7 +70,7 @@ private fun DrawScope.labelAt(stage: FarmStage, tower: Offset, width: Float, hei
         FarmStage.CASTLE -> Offset(tower.x - gap - width, tower.y - height / 2)
         FarmStage.SEARCH -> Offset(tower.x + gap, tower.y - height / 2)
         FarmStage.JUDGE -> Offset(tower.x + gap, tower.y - height / 2)
-        FarmStage.BATTLE -> Offset(tower.x + gap, tower.y - height * 0.7f)
+        FarmStage.BATTLE -> Offset(tower.x + gap, tower.y - height * 0.15f)
         FarmStage.REWARD -> Offset(tower.x - gap - width, tower.y - height / 2)
     }
 }

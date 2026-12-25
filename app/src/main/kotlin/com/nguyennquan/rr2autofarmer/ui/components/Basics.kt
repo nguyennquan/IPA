@@ -1,7 +1,10 @@
 package com.nguyennquan.rr2autofarmer.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -29,13 +34,17 @@ import com.nguyennquan.rr2autofarmer.ui.theme.Palette
 
 /** Khung chung của mỗi màn hình: tên, rồi nội dung cuộn dọc với bề rộng dễ đọc. */
 @Composable
-fun Page(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp).widthIn(max = 680.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-) {
-    PageTitle(title)
-    content()
+fun Page(title: String, content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.padding(PagePadding).widthIn(max = PageWidth).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        PageTitle(title)
+        content()
+    }
 }
+
+val PagePadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
+
+/** Rộng hơn mức này thì nhãn và nút điều khiển cách nhau quá xa để dò theo hàng. */
+val PageWidth = 640.dp
 
 @Composable
 fun PageTitle(title: String) = Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
@@ -73,9 +82,28 @@ fun Ledger(rows: List<Pair<String, String>>, modifier: Modifier = Modifier) = Co
     }
 }
 
+/**
+ * Tin báo ngắn ở đáy màn hình. Nằm đè lên nội dung thay vì chen vào giữa trang: trang không bị xô đi đúng lúc người dùng
+ * sắp chạm, và tin luôn trong tầm nhìn dù đang cuộn tới đâu.
+ */
+@Composable
+fun BoxScope.NoticeBar(text: String?) {
+    if (text != null) Text(
+        text,
+        Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = PageWidth).fillMaxWidth()
+            .background(Palette.Mortar, MaterialTheme.shapes.medium).semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 12.dp),
+        color = Palette.Paper, style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
 /** Lời nhắc có việc cần làm. */
 @Composable
-fun Notice(text: String, action: String? = null, onAction: () -> Unit = {}, important: Boolean = false) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text(text, color = if (important) Palette.Ember else Palette.Paper, style = MaterialTheme.typography.bodyMedium)
+fun Notice(text: String, action: String? = null, onAction: () -> Unit = {}, important: Boolean = false, centered: Boolean = false) = Column(
+    verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+) {
+    Text(
+        text, color = if (important) Palette.Ember else Palette.Paper, style = MaterialTheme.typography.bodyMedium,
+        textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+    )
     if (action != null) ActionButton(action, onAction)
 }

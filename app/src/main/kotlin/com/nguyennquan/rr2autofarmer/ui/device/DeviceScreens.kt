@@ -29,6 +29,7 @@ import com.nguyennquan.rr2autofarmer.BuildConfig
 import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
 import com.nguyennquan.rr2autofarmer.app.AppContainer
 import com.nguyennquan.rr2autofarmer.core.GameUiScale
+import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.statistics.DisplayText
 import com.nguyennquan.rr2autofarmer.ui.FarmViewModel
 import com.nguyennquan.rr2autofarmer.ui.SystemScreens
@@ -38,7 +39,7 @@ import com.nguyennquan.rr2autofarmer.ui.components.Ledger
 import com.nguyennquan.rr2autofarmer.ui.components.Page
 import com.nguyennquan.rr2autofarmer.ui.components.Section
 import com.nguyennquan.rr2autofarmer.ui.theme.Palette
-import com.nguyennquan.rr2autofarmer.vision.RecognitionManager
+import com.nguyennquan.rr2autofarmer.vision.OpenCv
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -69,7 +70,7 @@ fun DeviceScreen(app: AppContainer) {
 }
 
 private fun facts(context: Context, app: AppContainer): List<Pair<String, String>> {
-    val metrics = context.resources.displayMetrics
+    val screen = RealDisplay(context)
     val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
     val battery = app.device.battery()
     val geometry = app.capture.geometry.value
@@ -82,12 +83,12 @@ private fun facts(context: Context, app: AppContainer): List<Pair<String, String
         "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         "Kiến trúc CPU" to "${Build.SUPPORTED_ABIS.joinToString(", ")}, ${Runtime.getRuntime().availableProcessors()} nhân",
         "RAM" to "còn ${gb(memory.availMem)} trên ${gb(memory.totalMem)}",
-        "Màn hình" to "${metrics.widthPixels} x ${metrics.heightPixels}, ${metrics.densityDpi} dpi",
+        "Màn hình" to "${screen.size.width} x ${screen.size.height}, ${screen.densityDpi} dpi",
         "Khung hình đang ghi" to (geometry?.let { "${it.frame.width} x ${it.frame.height}, ${DisplayText.rate(GameUiScale.pixelsPerUnit(it.frame).toDouble())} pixel mỗi đơn vị giao diện game" } ?: "không ghi"),
-        "Pin" to "${battery.percent}%${if (battery.charging) ", đang sạc" else ""}, ${DisplayText.rate(battery.temperatureC.toDouble())} °C",
+        "Pin" to if (battery.present) "${battery.percent}%${if (battery.pluggedIn) ", đang cắm điện" else ""}, ${DisplayText.rate(battery.temperatureC.toDouble())} °C" else "máy không có pin",
         "Mạng" to if (app.device.isOnline()) "có" else "không",
         "Dịch vụ Trợ năng" to if (AccessibilityGestureService.connected.value != null) "đang hoạt động" else "chưa bật",
-        "Thư viện nhận diện" to if (RecognitionManager.openCvReady) "OpenCV ${org.opencv.core.Core.VERSION}" else "không nạp được",
+        "Thư viện nhận diện" to if (OpenCv.isLoaded) "OpenCV ${org.opencv.core.Core.VERSION}" else "không nạp được",
     )
 }
 
@@ -104,14 +105,13 @@ fun PermissionScreen(farm: FarmViewModel) {
         Hint("Mỗi quyền chỉ dùng cho đúng việc ghi bên dưới. App không có quyền truy cập mạng nên không thể gửi gì ra ngoài.")
         Permission(
             "Trợ năng", state.accessibility,
-            if (state.accessibilityStuck) "Đã bật trong Cài đặt nhưng chưa hoạt động. Hãy tắt rồi bật lại dịch vụ này." else "Để chạm thay bạn và biết khi nào bạn rời game. App không đọc chữ trong ứng dụng khác.",
+            if (state.accessibilityStuck) "Đã bật trong Cài đặt nhưng chưa hoạt động. Hãy tắt rồi bật lại dịch vụ này." else "Để chạm thay bạn, biết khi nào bạn rời game và hiện cửa sổ nổi có nút dừng. App không đọc chữ trong ứng dụng khác.",
             "Mở cài đặt Trợ năng",
         ) { open(SystemScreens.accessibility()) }
         if (!state.accessibility && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Hint("Nếu công tắc bị mờ: chạm vào nó một lần, đóng thông báo, mở thông tin ứng dụng, bấm dấu ba chấm ở góc trên và chọn Cho phép cài đặt bị hạn chế. Sau đó quay lại bật dịch vụ.")
             ActionButton("Mở thông tin ứng dụng", { open(SystemScreens.appInfo(context)) })
         }
-        Permission("Hiển thị trên ứng dụng khác", state.overlay, "Để có cửa sổ nổi với nút dừng ngay trên game.", "Cho phép cửa sổ nổi") { open(SystemScreens.overlay(context)) }
         Permission("Ghi màn hình", state.capture, "Để nhìn thấy game. Android hỏi lại mỗi lần bắt đầu; ảnh được xử lý trong máy và bỏ đi ngay.", null) { }
         Permission("Thông báo", state.notifications, "Để có nút tạm dừng và dừng trong thanh thông báo. Không bắt buộc.", "Cho phép thông báo") {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)

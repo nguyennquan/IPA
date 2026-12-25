@@ -43,6 +43,7 @@ import com.nguyennquan.rr2autofarmer.ui.components.Notice
 import com.nguyennquan.rr2autofarmer.ui.components.Section
 import com.nguyennquan.rr2autofarmer.ui.components.Weight
 import com.nguyennquan.rr2autofarmer.ui.components.rememberNow
+import com.nguyennquan.rr2autofarmer.ui.listed
 import com.nguyennquan.rr2autofarmer.ui.theme.Palette
 
 @Composable
@@ -85,15 +86,14 @@ private fun ColumnScope.Progress(farm: FarmViewModel, ui: SessionUi, settings: F
         },
         style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
     )
-    val reason = ui.notice ?: ui.engine.message.takeIf { it.isNotEmpty() }
-    if (reason != null) Text(reason, color = Palette.Ember, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    if (ui.engine.message.isNotEmpty()) Text(ui.engine.message, color = Palette.Ember, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     MainActions(ui, permissions, farm::run, open)
     if (permissions.missing.isNotEmpty()) {
-        Notice("Trước khi bắt đầu, bạn cần ${permissions.missing.joinToString(", ")}.", "Mở mục Quyền", { open(Place.PERMISSIONS) }, important = true)
+        Notice("Trước khi bắt đầu, bạn cần ${listed(permissions.missing)}.", "Mở mục Quyền", { open(Place.PERMISSIONS) }, important = true, centered = true)
     } else if (settings.dryRunMode) {
-        Notice("Đang ở chế độ chạy thử: app nhìn màn hình và ghi lại việc sẽ làm, nhưng không chạm vào game.", "Đổi trong Cài đặt", { open(Place.SETTINGS) })
+        Notice("Đang ở chế độ chạy thử: app nhìn màn hình và ghi lại việc sẽ làm, nhưng không chạm vào game.", "Đổi trong Cài đặt", { open(Place.SETTINGS) }, centered = true)
     } else if (settings.defenseMetric == DefenseMetric.UNCONFIRMED) {
-        Notice("Hãy chọn con số nào trên màn hình đối thủ là chỉ số phòng thủ. Chưa chọn thì app không tấn công.", "Mở Cài đặt", { open(Place.SETTINGS) }, important = true)
+        Notice("Hãy chọn con số nào trên màn hình đối thủ là chỉ số phòng thủ. Chưa chọn thì app không tấn công.", "Mở Cài đặt", { open(Place.SETTINGS) }, important = true, centered = true)
     }
 }
 

@@ -18,8 +18,6 @@ import com.nguyennquan.rr2autofarmer.navigation.InstalledGame
 
 /** Tình trạng máy ngay lúc này. Được hỏi ở mỗi bước và ngay trước mỗi cú chạm nên chỉ dùng các lời gọi nhanh. */
 class AndroidDeviceMonitor(private val context: Context, private val capture: ScreenCaptureManager, private val game: InstalledGame) : DeviceMonitor {
-    data class Battery(val percent: Int, val charging: Boolean, val temperatureC: Float)
-
     private val power = context.getSystemService(PowerManager::class.java)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val network = context.getSystemService(ConnectivityManager::class.java)
@@ -36,7 +34,7 @@ class AndroidDeviceMonitor(private val context: Context, private val capture: Sc
             gameInForeground = front == game.packageName,
             gameInstalled = game.isInstalled,
             batteryPercent = battery.percent,
-            charging = battery.charging,
+            charging = battery.pluggedIn,
             batteryTemperatureC = battery.temperatureC,
             screenOn = power.isInteractive,
             locked = keyguard.isKeyguardLocked,
@@ -50,11 +48,10 @@ class AndroidDeviceMonitor(private val context: Context, private val capture: Sc
         lastBattery?.let { (known, at) -> if (now - at < BATTERY_EVERY_MS) return known }
         val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         fun read(name: String, missing: Int) = sticky?.getIntExtra(name, missing) ?: missing
-        val status = read(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
-        val fresh = Battery(
-            percent = read(BatteryManager.EXTRA_LEVEL, 100) * 100 / read(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1),
-            charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
-            temperatureC = read(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f,
+        val fresh = Battery.read(
+            present = sticky?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true) ?: true,
+            level = read(BatteryManager.EXTRA_LEVEL, -1), scale = read(BatteryManager.EXTRA_SCALE, 0),
+            pluggedIn = read(BatteryManager.EXTRA_PLUGGED, 0) != 0, tenthsOfDegree = read(BatteryManager.EXTRA_TEMPERATURE, 0),
         )
         lastBattery = fresh to now
         return fresh

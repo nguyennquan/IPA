@@ -1,12 +1,15 @@
 package com.nguyennquan.rr2autofarmer.capture
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.media.projection.MediaProjectionManager
@@ -17,18 +20,24 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.nguyennquan.rr2autofarmer.R
+import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
 import com.nguyennquan.rr2autofarmer.app.AppContainer
 import com.nguyennquan.rr2autofarmer.app.container
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.RunMode
 import com.nguyennquan.rr2autofarmer.automation.SessionUi
 import com.nguyennquan.rr2autofarmer.automation.label
+import com.nguyennquan.rr2autofarmer.overlay.FloatingOverlay
 import com.nguyennquan.rr2autofarmer.ui.MainActivity
 import com.nguyennquan.rr2autofarmer.ui.overlay.OverlayPanel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -76,13 +85,20 @@ class FarmForegroundService : Service() {
         app.sessions.onCaptureReady()
     }
 
-    private suspend fun watch() = kotlinx.coroutines.coroutineScope {
-        app.overlay.show { OverlayPanel(app) }
+    private suspend fun watch() = coroutineScope {
+        // Cửa sổ nổi thuộc về dịch vụ Trợ năng nên hiện và ẩn theo dịch vụ đó.
+        launch {
+            AccessibilityGestureService.connected.collect { service ->
+                app.overlay.hide()
+                if (service != null) app.overlay.show(service) { OverlayPanel(app) }
+            }
+        }
         launch {
             app.sessions.ui.map(::headline).distinctUntilChanged().collect {
                 getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(app.sessions.ui.value))
             }
         }
+        launch { lockChanges().collect { locked -> app.overlay.veil(FloatingOverlay.Veil.LOCKED, locked) } }
         launch { app.settings.settings.map { it.overlayOpacityPercent }.distinctUntilChanged().collect { app.overlay.opacity = it / 100f } }
         launch {
             val idle = app.sessions.ui.map { it.mode == RunMode.NONE }.distinctUntilChanged()
@@ -90,6 +106,27 @@ class FarmForegroundService : Service() {
         }
         combine(app.capture.geometry, app.sessions.ui) { geometry, ui -> geometry != null || ui.mode != RunMode.NONE }
             .distinctUntilChanged().collect { needed -> if (!needed) stopSelf() }
+    }
+
+    /** Lớp phủ của dịch vụ Trợ năng nằm trên cả màn hình khóa, nên phải tự ẩn khi máy bị khóa. */
+    private fun lockChanges(): Flow<Boolean> = callbackFlow {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                trySend(
+                    when (intent.action) {
+                        Intent.ACTION_SCREEN_OFF -> true
+                        Intent.ACTION_USER_PRESENT -> false
+                        else -> keyguard.isKeyguardLocked
+                    },
+                )
+            }
+        }
+        val changes = IntentFilter().apply { listOf(Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT).forEach(::addAction) }
+        // USER_PRESENT do System UI gửi, tức là một ứng dụng khác: đăng ký NOT_EXPORTED thì hệ thống bỏ qua nó.
+        // Cả ba đều là protected broadcast nên ứng dụng thường không giả mạo được.
+        ContextCompat.registerReceiver(this@FarmForegroundService, receiver, changes, ContextCompat.RECEIVER_EXPORTED)
+        awaitClose { unregisterReceiver(receiver) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

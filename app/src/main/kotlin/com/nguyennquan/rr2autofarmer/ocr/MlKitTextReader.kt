@@ -17,9 +17,9 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToInt
 
 /** Đọc chữ Latin và tiếng Việt bằng mô hình ML Kit đóng gói sẵn trong APK, chạy hoàn toàn trên máy. */
-class MlKitTextReader : TextReader, AutoCloseable {
+class MlKitTextReader : TextReader {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    private val small = Mat()
+    private val small by lazy { Mat() }
     private var picture: Bitmap? = null
 
     override suspend fun read(rgb: Mat, area: RectPx): List<TextLine> {
@@ -56,11 +56,6 @@ class MlKitTextReader : TextReader, AutoCloseable {
         fun x(v: Int) = (area.left + v / scale).roundToInt().coerceIn(area.left, area.right)
         fun y(v: Int) = (area.top + v / scale).roundToInt().coerceIn(area.top, area.bottom)
         return RectPx(x(left), y(top), maxOf(x(left), x(right)), maxOf(y(top), y(bottom)))
-    }
-
-    override fun close() {
-        recognizer.close()
-        small.release()
     }
 
     private companion object {

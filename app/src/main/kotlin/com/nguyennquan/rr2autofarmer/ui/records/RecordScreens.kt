@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
@@ -19,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nguyennquan.rr2autofarmer.automation.LogLevel
@@ -28,7 +31,9 @@ import com.nguyennquan.rr2autofarmer.statistics.DisplayText
 import com.nguyennquan.rr2autofarmer.ui.components.ActionButton
 import com.nguyennquan.rr2autofarmer.ui.components.Hint
 import com.nguyennquan.rr2autofarmer.ui.components.Ledger
+import com.nguyennquan.rr2autofarmer.ui.components.PagePadding
 import com.nguyennquan.rr2autofarmer.ui.components.PageTitle
+import com.nguyennquan.rr2autofarmer.ui.components.PageWidth
 import com.nguyennquan.rr2autofarmer.ui.components.Section
 import com.nguyennquan.rr2autofarmer.ui.components.SwitchSetting
 import com.nguyennquan.rr2autofarmer.ui.components.Weight
@@ -37,14 +42,19 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Danh sách dài, cùng lề và bề rộng với các trang khác. */
+@Composable
+private fun Records(gap: Dp, content: LazyListScope.() -> Unit) =
+    LazyColumn(Modifier.widthIn(max = PageWidth + 40.dp).fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(gap), content = content)
+
 @Composable
 fun StatisticsScreen(model: RecordsViewModel) {
     val sessions by model.sessions.collectAsStateWithLifecycle()
     val day = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.ROOT) }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Records(8.dp) {
         item { PageTitle("Thống kê") }
-        val list = sessions ?: return@LazyColumn
-        if (list.isEmpty()) return@LazyColumn item { Hint("Chưa có phiên nào. Bấm Bắt đầu ở Bảng chính; mỗi phiên chạy xong sẽ được lưu ở đây.") }
+        val list = sessions ?: return@Records
+        if (list.isEmpty()) return@Records item { Hint("Chưa có phiên nào. Bấm Bắt đầu ở Bảng chính; mỗi phiên chạy xong sẽ được lưu ở đây.") }
         item { Totals(list) }
         item { Section("Các phiên gần đây") }
         items(list, key = { it.id }) { Session(it, day) }
@@ -94,18 +104,18 @@ fun LogScreen(model: RecordsViewModel) {
     val resolver = LocalContext.current.contentResolver
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> if (uri != null) model.export(uri, resolver) }
     val clock = remember { SimpleDateFormat("dd/MM HH:mm:ss", Locale.ROOT) }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Records(6.dp) {
         item { PageTitle("Nhật ký") }
         item { SwitchSetting("Chỉ hiện cảnh báo và lỗi", null, filter) { model.onlyProblems.value = it } }
-        item {
+        if (!logs.isNullOrEmpty()) item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton("Lưu ra file", { save.launch("rr2-auto-farmer-nhat-ky.txt") })
                 ActionButton("Xóa nhật ký", { model.clearLogs() }, weight = Weight.DANGER)
             }
         }
         message?.let { item { Hint(it) } }
-        val list = logs ?: return@LazyColumn
-        if (list.isEmpty()) return@LazyColumn item { Hint(if (filter) "Không có cảnh báo hay lỗi nào." else "Nhật ký trống. App ghi lại từng bước ở đây khi bạn bấm Bắt đầu.") }
+        val list = logs ?: return@Records
+        if (list.isEmpty()) return@Records item { Hint(if (filter) "Không có cảnh báo hay lỗi nào." else "Nhật ký trống. App ghi lại từng bước ở đây khi bạn bấm Bắt đầu.") }
         items(list, key = { it.id }) { Line(it, clock) }
     }
 }

@@ -32,6 +32,7 @@ import com.nguyennquan.rr2autofarmer.vision.Recognizer
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -105,7 +106,13 @@ class CalibrationViewModel(private val app: AppContainer) : ViewModel() {
         }
     }
 
-    private fun say(message: String) = state.update { it.copy(message = message) }
+    private fun say(message: String) {
+        state.update { it.copy(message = message) }
+        viewModelScope.launch {
+            delay(MESSAGE_MS)
+            state.update { if (it.message == message) it.copy(message = null) else it }
+        }
+    }
 
     // --- ảnh ---
 
@@ -306,5 +313,9 @@ class CalibrationViewModel(private val app: AppContainer) : ViewModel() {
         val profile = withContext(Dispatchers.IO) { resolver.openInputStream(from)?.use { app.calibration.import(it) } ?: throw IOException("Không đọc được file bạn chọn") }
         reload()
         say("Đã nhập profile ${profile.name}")
+    }
+
+    private companion object {
+        const val MESSAGE_MS = 6_000L
     }
 }

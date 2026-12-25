@@ -66,11 +66,13 @@ import com.nguyennquan.rr2autofarmer.ui.components.ActionButton
 import com.nguyennquan.rr2autofarmer.ui.components.ChoiceSetting
 import com.nguyennquan.rr2autofarmer.ui.components.Hint
 import com.nguyennquan.rr2autofarmer.ui.components.Ledger
+import com.nguyennquan.rr2autofarmer.ui.components.NoticeBar
 import com.nguyennquan.rr2autofarmer.ui.components.Page
 import com.nguyennquan.rr2autofarmer.ui.components.Picker
 import com.nguyennquan.rr2autofarmer.ui.components.Section
 import com.nguyennquan.rr2autofarmer.ui.components.Weight
 import com.nguyennquan.rr2autofarmer.ui.label
+import com.nguyennquan.rr2autofarmer.ui.listed
 import com.nguyennquan.rr2autofarmer.ui.theme.Palette
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import kotlinx.coroutines.Dispatchers
@@ -78,16 +80,23 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun CalibrationScreen(model: CalibrationViewModel) {
+fun CalibrationScreen(model: CalibrationViewModel, missing: List<String>) {
     val ui by model.ui.collectAsStateWithLifecycle()
     LifecycleResumeEffect(model) {
         model.refresh()
         onPauseOrDispose { }
     }
+    Box(Modifier.fillMaxSize()) {
+        CalibrationPage(ui, model, missing)
+        NoticeBar(ui.busy ?: ui.message)
+    }
+}
+
+@Composable
+private fun CalibrationPage(ui: CalibrationUi, model: CalibrationViewModel, missing: List<String>) {
     Page("Căn chỉnh") {
         Hint("App tự nhận ra nút và con số bằng chính hình ảnh trong game bạn đã cài. Chỉ cần căn chỉnh những chỗ app nhận sai.")
-        (ui.busy ?: ui.message)?.let { Text(it, color = Palette.Gold, style = MaterialTheme.typography.bodyMedium) }
-        PictureList(ui, model)
+        PictureList(ui, model, missing)
         val picture = ui.picture
         if (picture != null) {
             PictureEditor(picture.image, ui.selection, ui.saved, ui.boxes, model::select)
@@ -108,14 +117,15 @@ private fun Actions(content: @Composable FlowRowScope.() -> Unit) = FlowRow(hori
 // --- ảnh chụp ---
 
 @Composable
-private fun PictureList(ui: CalibrationUi, model: CalibrationViewModel) {
+private fun PictureList(ui: CalibrationUi, model: CalibrationViewModel, missing: List<String>) {
     val resolver = LocalContext.current.contentResolver
     val choose = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) model.addPicture(uri, resolver) }
     val free = ui.busy == null
     Section("Ảnh chụp")
     if (ui.pictures.isEmpty()) Hint("Chưa có ảnh nào. Mở game, tới màn hình cần căn chỉnh rồi bấm Chụp ảnh trên cửa sổ nổi. Ảnh chỉ nằm trong máy này.")
+    if (missing.isNotEmpty()) Hint("Để chụp từ game, trước hết bạn cần ${listed(missing)}.")
     Actions {
-        ActionButton(FarmCommand.OPEN_TO_SNAPSHOT.label, model::openGameToSnapshot, weight = if (ui.pictures.isEmpty()) Weight.MAIN else Weight.QUIET, enabled = free)
+        ActionButton(FarmCommand.OPEN_TO_SNAPSHOT.label, model::openGameToSnapshot, weight = if (ui.pictures.isEmpty()) Weight.MAIN else Weight.QUIET, enabled = free && missing.isEmpty())
         ActionButton("Chọn ảnh từ máy", { choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = free)
         if (ui.picture != null) ActionButton("Xóa ảnh đang mở", { model.deletePicture() }, weight = Weight.DANGER, enabled = free)
     }

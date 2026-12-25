@@ -23,6 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,7 +76,7 @@ private fun Pill(ui: SessionUi, run: (FarmCommand) -> Unit, expand: () -> Unit) 
 @Composable
 private fun StopSquare(onClick: () -> Unit) = Box(
     Modifier.size(44.dp).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = FarmCommand.EMERGENCY_STOP.label }
-        .drawBehind { drawRect(Palette.Ember, center - androidx.compose.ui.geometry.Offset(8.dp.toPx(), 8.dp.toPx()), androidx.compose.ui.geometry.Size(16.dp.toPx(), 16.dp.toPx())) },
+        .drawBehind { drawRect(Palette.Ember, center - Offset(8.dp.toPx(), 8.dp.toPx()), Size(16.dp.toPx(), 16.dp.toPx())) },
 )
 
 @Composable
@@ -83,7 +85,9 @@ private fun Panel(ui: SessionUi, clock: () -> Long, run: (FarmCommand) -> Unit, 
 ) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Text(title(ui), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-        Text("Thu nhỏ", Modifier.clickable(role = Role.Button, onClick = collapse).padding(6.dp), color = Palette.Mist, style = MaterialTheme.typography.labelMedium)
+        Box(Modifier.clickable(role = Role.Button, onClick = collapse).heightIn(min = 40.dp).padding(horizontal = 8.dp), Alignment.Center) {
+            Text("Thu nhỏ", color = Palette.Mist, style = MaterialTheme.typography.labelMedium)
+        }
     }
     ui.notice?.let { Text(it, color = Palette.Gold, style = MaterialTheme.typography.bodySmall) }
     ui.probe?.let { Text(it.describe(), color = Palette.Mist, style = MaterialTheme.typography.bodySmall) }

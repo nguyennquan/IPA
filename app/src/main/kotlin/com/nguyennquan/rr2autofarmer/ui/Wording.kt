@@ -23,6 +23,9 @@ val NumberField.label: String
         NumberField.REWARD_PEARLS -> "Ngọc tím thưởng"
     }
 
+/** "a", "a và b", "a, b và c". */
+fun listed(items: List<String>): String = if (items.size < 2) items.joinToString() else items.dropLast(1).joinToString(", ") + " và " + items.last()
+
 fun percent(confidence: Float): String = "${(confidence * 100).toInt()}%"
 
 /** Những con số đọc được trên một khung hình, mỗi số một dòng. */

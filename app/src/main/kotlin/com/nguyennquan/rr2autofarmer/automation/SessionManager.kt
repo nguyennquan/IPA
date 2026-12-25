@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -146,12 +147,18 @@ class SessionManager(
     }
 
     private fun stop() {
-        engine?.stop() ?: job?.cancel()
+        engine?.stop() ?: abandon()
+    }
+
+    /** Lượt nhận diện đang dở không ngắt giữa chừng được, nên báo đã dừng ngay và bỏ kết quả của lượt đó. */
+    private fun abandon() {
+        job?.cancel()
+        state.update { it.copy(mode = RunMode.NONE, probe = null) }
     }
 
     /** Không gửi thêm cử chỉ nào, ngừng ghi màn hình và kết thúc phiên. Gọi được từ mọi luồng. */
     fun emergencyStop() {
-        engine?.emergencyStop() ?: job?.cancel()
+        engine?.emergencyStop() ?: abandon()
         capture.stop()
         log.warn("Đã dừng khẩn cấp")
     }
@@ -202,10 +209,13 @@ class SessionManager(
 
     private fun snapshot() {
         scope.launch {
-            withContext(Dispatchers.Main) { overlay.veil(true) }
-            delay(VEIL_MS)
-            val file = snapshots.save("mau")
-            withContext(Dispatchers.Main) { overlay.veil(false) }
+            val file = try {
+                withContext(Dispatchers.Main) { overlay.veil(FloatingOverlay.Veil.TAKING_PICTURE, true) }
+                delay(VEIL_MS)
+                snapshots.save("mau")
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) { overlay.veil(FloatingOverlay.Veil.TAKING_PICTURE, false) }
+            }
             tell(if (file == null) "Chưa chụp được ảnh" else "Đã chụp. Mở app, mục Căn chỉnh, để dùng ảnh này")
         }
     }

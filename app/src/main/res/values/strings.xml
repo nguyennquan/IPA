@@ -3,7 +3,7 @@
     <string name="app_name" translatable="false">RR2 Auto Farmer</string>
     <string name="accessibility_label">RR2 Auto Farmer: chạm thay bạn</string>
     <string name="accessibility_summary">Chỉ chạm vào Royal Revolt 2 khi bạn bấm Bắt đầu</string>
-    <string name="accessibility_description">Dịch vụ này chạm vào màn hình Royal Revolt 2 thay bạn và xem ứng dụng nào đang ở trước để dừng ngay khi bạn rời game. App không đọc nội dung chữ trong các ứng dụng khác, không lưu và không gửi dữ liệu ra ngoài.</string>
+    <string name="accessibility_description">Dịch vụ này chạm vào màn hình Royal Revolt 2 thay bạn, hiện cửa sổ nổi có nút dừng, và xem ứng dụng nào đang ở trước để ngừng chạm ngay khi bạn rời game. App không đọc nội dung chữ trong các ứng dụng khác, không lưu và không gửi dữ liệu ra ngoài.</string>
     <string name="channel_name">Phiên đang chạy</string>
     <string name="channel_description">Trạng thái và nút dừng khi app đang điều khiển game</string>
 </resources>

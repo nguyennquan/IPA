@@ -72,7 +72,7 @@ object ScreenClassifier {
         BUY to UiElement.BUY_BUTTON, GET_GEMS to UiElement.BUY_BUTTON, GET_GOLD to UiElement.BUY_BUTTON,
         GET_FOOD to UiElement.GET_FOOD_BUTTON, WATCH_VIDEO to UiElement.WATCH_VIDEO_BUTTON, YES to UiElement.YES_BUTTON,
         RESURRECT to UiElement.RESURRECT_BUTTON,
-        NO to UiElement.NO_BUTTON, CANCEL to UiElement.CANCEL_BUTTON, CLOSE to UiElement.CLOSE_BUTTON, BACK to UiElement.BACK_BUTTON, OK to UiElement.OK_BUTTON,
+        NO to UiElement.NO_BUTTON, CANCEL to UiElement.CANCEL_BUTTON, CLOSE to UiElement.CLOSE_BUTTON, BACK to UiElement.BACK_BUTTON, OK to UiElement.OK_BUTTON, TAKE_ME_BACK to UiElement.OK_BUTTON,
         CONTINUE to UiElement.CONTINUE_BUTTON, TAP_TO_CONTINUE to UiElement.TAP_TO_CONTINUE, COLLECT to UiElement.COLLECT_BUTTON, CLAIM to UiElement.CLAIM_BUTTON,
         MELT_DOWN to UiElement.MELT_BUTTON,
     )
@@ -84,7 +84,7 @@ object ScreenClassifier {
         ScreenKind.REVIVE to mapOf(RETREAT to UiElement.RETREAT_BUTTON),
         ScreenKind.BATTLE_PAUSED to mapOf(RETREAT to UiElement.RETREAT_BUTTON, CONTINUE to UiElement.RESUME_BUTTON),
         ScreenKind.ITEM_FOUND to mapOf(GET_IT to UiElement.KEEP_BUTTON, SELL to UiElement.SELL_BUTTON),
-        ScreenKind.CONNECTION_LOST to mapOf(RETRY to UiElement.RETRY_BUTTON),
+        ScreenKind.CONNECTION_LOST to mapOf(RETRY to UiElement.RETRY_BUTTON, TAKE_ME_BACK to UiElement.RETRY_BUTTON),
         ScreenKind.GENERIC_ERROR to mapOf(RETRY to UiElement.RETRY_BUTTON),
     )
 

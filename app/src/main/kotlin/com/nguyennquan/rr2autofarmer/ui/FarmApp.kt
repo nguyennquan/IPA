@@ -34,10 +34,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nguyennquan.rr2autofarmer.app.AppContainer
 import com.nguyennquan.rr2autofarmer.ui.calibration.CalibrationScreen
 import com.nguyennquan.rr2autofarmer.ui.calibration.CalibrationViewModel
+import com.nguyennquan.rr2autofarmer.ui.components.NoticeBar
 import com.nguyennquan.rr2autofarmer.ui.control.ControlScreen
 import com.nguyennquan.rr2autofarmer.ui.dashboard.DashboardScreen
 import com.nguyennquan.rr2autofarmer.ui.device.DeviceScreen
@@ -57,6 +59,7 @@ enum class Place(val title: String) {
 fun FarmApp(app: AppContainer) {
     val context = LocalContext.current
     val farm = viewModel { FarmViewModel(app, context) }
+    val session by farm.session.collectAsStateWithLifecycle()
     var place by rememberSaveable { mutableStateOf(Place.DASHBOARD) }
     LifecycleResumeEffect(Unit) {
         farm.refreshPermissions()
@@ -76,6 +79,7 @@ fun FarmApp(app: AppContainer) {
                 HorizontalDivider(color = Palette.Mortar)
                 Content(app, farm, place, open)
             }
+            NoticeBar(session.notice)
         }
     }
 }
@@ -100,7 +104,7 @@ private fun Content(app: AppContainer, farm: FarmViewModel, place: Place, open: 
     Place.DASHBOARD -> DashboardScreen(farm, open)
     Place.CONTROL -> ControlScreen(farm, open)
     Place.SETTINGS -> SettingsScreen(farm)
-    Place.CALIBRATION -> CalibrationScreen(viewModel { CalibrationViewModel(app) })
+    Place.CALIBRATION -> CalibrationScreen(viewModel { CalibrationViewModel(app) }, farm.permissions.collectAsStateWithLifecycle().value.missing)
     Place.STATISTICS -> StatisticsScreen(viewModel { RecordsViewModel(app) })
     Place.LOGS -> LogScreen(viewModel { RecordsViewModel(app) })
     Place.DEVICE -> DeviceScreen(app)

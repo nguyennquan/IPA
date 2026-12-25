@@ -10,9 +10,9 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.HandlerThread
-import android.util.DisplayMetrics
 import android.view.Display
 import com.nguyennquan.rr2autofarmer.core.FrameSize
+import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.vision.Frame
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +36,7 @@ class ScreenCaptureManager(context: Context) {
     }
 
     private val displays = context.getSystemService(DisplayManager::class.java)
+    private val screen = RealDisplay(context)
     private val handler by lazy { Handler(HandlerThread("rr2-capture").apply { start() }.looper) }
     private val lock = Any()
     private val oneReader = Mutex()
@@ -59,15 +60,14 @@ class ScreenCaptureManager(context: Context) {
     /** @throws SecurityException khi hệ thống không chấp nhận quyền ghi màn hình này nữa. */
     fun start(projection: MediaProjection) {
         stop()
-        val (size, dpi) = displaySize()
-        val geometry = CaptureGeometry.fit(size)
+        val geometry = CaptureGeometry.fit(screen.size)
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() = release(projection)
         }, handler)
         val reader = newReader(geometry.frame)
         val display = checkNotNull(
             projection.createVirtualDisplay(
-                "RR2 Auto Farmer", geometry.frame.width, geometry.frame.height, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler,
+                "RR2 Auto Farmer", geometry.frame.width, geometry.frame.height, screen.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler,
             ),
         ) { "hệ thống không tạo được màn hình ảo để ghi" }
         synchronized(lock) { capture = Capture(projection, display, reader, geometry) }
@@ -111,8 +111,7 @@ class ScreenCaptureManager(context: Context) {
     }
 
     private fun fitToDisplay() {
-        val (size, dpi) = displaySize()
-        val next = CaptureGeometry.fit(size)
+        val next = CaptureGeometry.fit(screen.size)
         val old: ImageReader
         synchronized(lock) {
             val target = capture ?: return
@@ -122,7 +121,7 @@ class ScreenCaptureManager(context: Context) {
             target.held = null
             target.geometry = next
             target.reader = newReader(next.frame)
-            target.display.resize(next.frame.width, next.frame.height, dpi)
+            target.display.resize(next.frame.width, next.frame.height, screen.densityDpi)
             target.display.surface = target.reader.surface
         }
         old.close()
@@ -141,13 +140,6 @@ class ScreenCaptureManager(context: Context) {
         ended.display.release()
         ended.reader.close()
         ended.projection.stop()
-    }
-
-    private fun displaySize(): Pair<FrameSize, Int> {
-        val metrics = DisplayMetrics()
-        // Kích thước thật theo hướng xoay hiện tại, gồm cả tai thỏ và thanh điều hướng: đúng hệ tọa độ của cử chỉ.
-        @Suppress("DEPRECATION") displays.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
-        return FrameSize(metrics.widthPixels, metrics.heightPixels) to metrics.densityDpi
     }
 
     private companion object {

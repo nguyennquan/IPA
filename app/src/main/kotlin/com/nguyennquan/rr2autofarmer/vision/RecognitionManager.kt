@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.opencv.android.OpenCVLoader
 import org.opencv.core.Core
 
 /** Bộ nhận diện của một phiên, cùng các ảnh mẫu riêng mà nó phải trả lại khi xong. */
@@ -38,7 +37,7 @@ class RecognitionManager(
     /** Icon và font của game; đọc lại khi game được cập nhật. */
     suspend fun assets(): GameAssets = lock.withLock {
         withContext(Dispatchers.IO) {
-            check(openCvReady) { "Không nạp được thư viện nhận diện hình ảnh (OpenCV) trên máy này" }
+            check(OpenCv.isLoaded) { "Không nạp được thư viện nhận diện hình ảnh (OpenCV) trên máy này" }
             val version = game.version()
             loaded?.takeIf { it.first == version }?.second ?: loadAssets(game).also { fresh ->
                 loaded?.second?.release()
@@ -60,10 +59,5 @@ class RecognitionManager(
         PerformanceMode.BATTERY_SAVER -> 1
         PerformanceMode.BALANCED -> 2
         PerformanceMode.HIGH_PERFORMANCE -> Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-    }
-
-    companion object {
-        /** Thư viện native được nạp đúng một lần, ở lần dùng đầu tiên. */
-        val openCvReady: Boolean by lazy { OpenCVLoader.initLocal() }
     }
 }

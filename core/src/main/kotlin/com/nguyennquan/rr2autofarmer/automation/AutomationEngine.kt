@@ -126,7 +126,10 @@ class AutomationEngine(
         val current = machine.current
         when {
             current == GameState.STOPPED || current == GameState.ERROR -> Unit
-            command == Command.STOP && current == GameState.PAUSED -> machine.transition(GameState.STOPPED, "người dùng dừng")
+            command == Command.STOP && current == GameState.PAUSED -> {
+                state.update { it.copy(message = "") }
+                machine.transition(GameState.STOPPED, "người dùng dừng")
+            }
             command == Command.STOP -> halt(HaltCause.USER, "Người dùng dừng", resumable = false)
             command == Command.PAUSE && current != GameState.PAUSED -> halt(HaltCause.USER, "Người dùng tạm dừng", resumable = true)
             command == Command.RESUME && current == GameState.PAUSED -> {
@@ -290,18 +293,18 @@ class AutomationEngine(
      * app báo trước và chờ [REOPEN_AFTER_MS]; bấm Dừng hoặc mở ứng dụng khác trong lúc đó thì game không bị mở lại.
      */
     private suspend fun reopenGame() {
-        if (settings.dryRunMode) return halt(HaltCause.GAME_NOT_FOREGROUND, "Game đã đóng", resumable = true)
+        if (settings.dryRunMode) return halt(HaltCause.GAME_NOT_FOREGROUND, "Game đã đóng hoặc bị thu xuống nền", resumable = true)
         val since = homeSinceMs ?: now().also {
             homeSinceMs = it
             write(LogLevel.WARNING, "Game không còn ở trước, sẽ mở lại sau ${REOPEN_AFTER_MS / 1000} giây nếu bạn không dừng")
         }
         val left = REOPEN_AFTER_MS - (now() - since)
         if (left > 0) {
-            state.update { it.copy(message = "Game đã đóng, mở lại sau ${(left + 999) / 1000} giây") }
+            state.update { it.copy(message = "Game đã đóng hoặc bị thu xuống nền, mở lại sau ${(left + 999) / 1000} giây") }
             return delay(minOf(left, 500))
         }
         cancelReopening()
-        if (!session.recovery.mayRelaunch(now())) return halt(HaltCause.GAME_NOT_FOREGROUND, "Game đã đóng", resumable = true)
+        if (!session.recovery.mayRelaunch(now())) return halt(HaltCause.GAME_NOT_FOREGROUND, "Game đã đóng hoặc bị thu xuống nền", resumable = true)
         if (machine.current != GameState.RECOVERY) machine.transition(GameState.RECOVERY, "game đã tự đóng")
         statistics.recovered()
         machine.transition(GameState.LAUNCH_GAME, "mở lại game")
@@ -332,7 +335,8 @@ class AutomationEngine(
         }
         statistics.pause()
         if (cause !in expectedEndings) statistics.error(message)
-        state.update { it.copy(cause = cause, message = message) }
+        // Người dùng biết vì sao họ bấm dừng; dòng lý do chỉ dành cho những lần app tự dừng.
+        state.update { it.copy(cause = cause, message = if (cause == HaltCause.USER) "" else message) }
         machine.transition(if (resumable) GameState.PAUSED else GameState.STOPPED, message)
     }
 

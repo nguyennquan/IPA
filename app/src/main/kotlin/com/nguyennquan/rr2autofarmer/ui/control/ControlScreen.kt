@@ -31,6 +31,7 @@ import com.nguyennquan.rr2autofarmer.ui.components.Page
 import com.nguyennquan.rr2autofarmer.ui.components.Section
 import com.nguyennquan.rr2autofarmer.ui.components.SwitchSetting
 import com.nguyennquan.rr2autofarmer.ui.components.Weight
+import com.nguyennquan.rr2autofarmer.ui.listed
 import com.nguyennquan.rr2autofarmer.ui.numberLines
 import com.nguyennquan.rr2autofarmer.ui.percent
 import com.nguyennquan.rr2autofarmer.ui.theme.Palette
@@ -44,8 +45,7 @@ fun ControlScreen(farm: FarmViewModel, open: (Place) -> Unit) {
     val ready = permissions.missing.isEmpty()
 
     Page("Điều khiển") {
-        if (!ready) Notice("Bạn cần ${permissions.missing.joinToString(", ")} trước khi bắt đầu.", "Mở mục Quyền", { open(Place.PERMISSIONS) }, important = true)
-        ui.notice?.let { Text(it, color = Palette.Gold, style = MaterialTheme.typography.bodyMedium) }
+        if (!ready) Notice("Bạn cần ${listed(permissions.missing)} trước khi bắt đầu.", "Mở mục Quyền", { open(Place.PERMISSIONS) }, important = true)
 
         SwitchSetting("Chạy thử (Dry Run)", "App nhìn màn hình và ghi lại việc sẽ làm, nhưng không chạm vào game.", settings.dryRunMode) { on -> farm.change { it.copy(dryRunMode = on) } }
         Ledger(listOf("Đánh đối thủ có chỉ số" to "${settings.minimumDefenseCup} đến ${settings.maximumDefenseCup}", "Chỉ số dùng để so" to settings.defenseMetric.label))
@@ -58,7 +58,7 @@ fun ControlScreen(farm: FarmViewModel, open: (Place) -> Unit) {
         Control(FarmCommand.EMERGENCY_STOP.label, "Nhả tay ngay, kết thúc phiên và ngừng ghi màn hình.", ui.mode != RunMode.NONE, Weight.DANGER) { farm.run(FarmCommand.EMERGENCY_STOP) }
 
         Section("Kiểm tra")
-        Control(FarmCommand.PROBE.label, "Mở game rồi báo app đang nhìn thấy gì. Không bao giờ chạm vào game.", permissions.gameInstalled && ui.mode == RunMode.NONE) { farm.run(FarmCommand.PROBE) }
+        Control(FarmCommand.PROBE.label, "Mở game rồi báo app đang nhìn thấy gì. Không bao giờ chạm vào game.", ready && ui.mode == RunMode.NONE) { farm.run(FarmCommand.PROBE) }
         Control("Mở game", "Chỉ mở Royal Revolt 2, không làm gì thêm.", true) { gameMissing = !farm.openGame() }
         if (gameMissing) Notice("Máy này chưa cài Royal Revolt 2 (com.flaregames.rrtournament). Hãy cài game rồi thử lại.", important = true)
 
