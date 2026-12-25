@@ -1,6 +1,5 @@
 package com.nguyennquan.rr2autofarmer.ui
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
@@ -17,13 +16,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** Phiên đang chạy, cấu hình và quyền: những thứ Bảng chính, Điều khiển, Cài đặt và Quyền cùng cần. */
-class FarmViewModel(private val app: AppContainer, context: Context) : ViewModel() {
-    private val context = context.applicationContext
+class FarmViewModel(private val app: AppContainer, private val readPermissions: () -> PermissionState) : ViewModel() {
     val clock: () -> Long = app.now
     val session: StateFlow<SessionUi> = app.sessions.ui
     val settings: StateFlow<FarmSettings> = app.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, FarmSettings())
 
-    private val permissionState = MutableStateFlow(PermissionState.read(this.context))
+    private val permissionState = MutableStateFlow(readPermissions())
     val permissions: StateFlow<PermissionState> = permissionState.asStateFlow()
 
     init {
@@ -32,7 +30,7 @@ class FarmViewModel(private val app: AppContainer, context: Context) : ViewModel
 
     /** Quyền có thể vừa đổi trong Cài đặt hệ thống nên đọc lại mỗi khi quay về app. */
     fun refreshPermissions() {
-        permissionState.value = PermissionState.read(context)
+        permissionState.value = readPermissions()
     }
 
     fun run(command: FarmCommand) = app.sessions.run(command)

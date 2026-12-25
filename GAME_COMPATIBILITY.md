@@ -1,0 +1,84 @@
+# Tương thích với Royal Revolt 2
+
+Tài liệu này ghi những gì đọc được từ bản cài **12.11.0** và mức độ chắc chắn của từng điều. App không kèm, không sửa và không ký lại bất kỳ phần nào của game.
+
+Ba mức bằng chứng:
+
+- **File**: đọc trực tiếp từ file cài đặt (manifest, asset, bảng ngôn ngữ, thư viện native).
+- **Chạy thật**: thấy trên màn hình khi chạy game trong máy ảo.
+- **Chưa rõ**: suy ra từ file nhưng chưa thấy trên màn hình, hoặc chưa có dữ liệu.
+
+## File cài đặt
+
+| | |
+|---|---|
+| File | `Royal+Revolt+2_+Tower+Defense_12.11.0_APKPure.xapk`, 138.515.972 byte |
+| SHA-256 | `2279f6a4d627bc964ff77a6939cba569a186b22ac1bf16e069f09c5b00db3fd0` |
+| Toàn vẹn | `unzip -t` không báo lỗi |
+| Package, phiên bản | `com.flaregames.rrtournament`, 12.11.0 (236) |
+| Activity khởi động | `com.keenflare.rrtournament.RRActivity` |
+| SDK | minSdk 24, targetSdk 36 |
+| CPU | chỉ có thư viện `arm64-v8a` |
+| Đồ họa | OpenGL ES 2.0, engine riêng của keen games (`libkeengame.so`), không phải Unity hay Unreal |
+
+| Split APK | SHA-256 |
+|---|---|
+| `com.flaregames.rrtournament.apk` | `689a5c82652268807ea9795b66ce102de28df3407ae67c73425afa2daac7c684` |
+| `config.arm64_v8a.apk` | `217378b9992b9ae25a715a346cd7035d8781848f28960dad4c634e21aaade1d2` |
+| `config.en.apk` | `d571ac3cfeb65cc129ad3f285bfba2a6babf5f24c835f62e7d80b971f4e89808` |
+| `config.mdpi.apk` | `1807deda5a336324969cca407a074d465a464a849e86799bd960ef7ce05bcbb6` |
+
+Cả bốn APK qua được `apksigner verify` và cùng một chứng chỉ của flaregames GmbH, SHA-256 `412522ea4494e6640d7515d3280412b8eb1524db93a520ac4ec3ffa7321aecc4`. Phải cài đủ cả bốn bằng `adb install-multiple`; chỉ cài file đầu tiên thì thiếu thư viện native.
+
+Game tải thêm dữ liệu sau khi cài (gói lớn nhất khoảng 240 MB), nên lần chạy đầu cần mạng ổn định.
+
+## Trả lời các câu hỏi về cơ chế
+
+| Câu hỏi | Kết luận | Bằng chứng |
+|---|---|---|
+| Ngọc tím là gì | Pearls. Bảng tiếng Việt của game dịch đúng là "Ngọc tím", biểu tượng viên ngọc tím | File |
+| Khác gì đá quý | Gems, "Đá quý", là tiền cao cấp, mua được bằng tiền thật | File |
+| Kiếm ngọc tím thế nào | Rương trong Phòng Vận may, nung chảy vật phẩm, hầm ngục. Ngoài ra có hai nguồn tốn tiền mà app không dùng: tiêu đá quý và rương ngọc tím hằng ngày trả phí | File |
+| Khi nào được mở rương | Phòng Vận may mở ra sau trận | File, chưa thấy trên màn hình |
+| Số lượt mở miễn phí | Game **không** hiện con số này. Rương miễn phí cho tới khi mở trúng bẫy; lúc đó game hỏi thử lại bằng đá quý hoặc bỏ cuộc | File, chưa thấy trên màn hình |
+| Cup của tài khoản | Số cạnh biểu tượng cúp ở lâu đài | File, chưa thấy trên màn hình |
+| Cup của đối thủ | Số cạnh biểu tượng cúp trên hàng tên đối thủ | File, chưa thấy trên màn hình |
+| Cup nhận được | Số cạnh biểu tượng cúp trong hàng "MAXIMUM REWARD:" ("Phần thưởng Tối đa:") | File, chưa thấy trên màn hình |
+| Chỉ số phòng thủ của đối thủ | **Không tồn tại** trên màn hình đối thủ thường. "Defense Rating" ("Hiệu suất Phòng thủ") chỉ xuất hiện trong nội dung về liên minh và Chinh phục | File |
+| Chi phí | Tấn công tốn thức ăn, đổi đối thủ tốn vàng | File |
+| Auto battle có sẵn | Không tìm thấy trong bảng ngôn ngữ | File |
+
+Vì không có chỉ số phòng thủ riêng, app buộc bạn tự chọn con số nào đóng vai trò đó. Chưa chọn thì app không tấn công. App không tự lấy tổng cup của đối thủ thay thế.
+
+## App dựa vào điều gì của game
+
+| Điều app dùng | Khi game đổi thì sao |
+|---|---|
+| Biểu tượng (cúp, nút trận chiến, nút quay lại, tiền tệ, khung ô quân và ô phép...) đọc từ asset | Đổi hình: app tự theo. Đổi tên file: mục Thiết bị báo thiếu |
+| Font chữ số của game | Đổi font: app tự theo. Đổi định dạng file: chỉ còn OCR, app sẽ từ chối tin số nếu bật "Bắt buộc hai cách đọc" |
+| Nhãn tiếng Anh và tiếng Việt | Đổi chữ: màn hình đó thành "lạ", app dừng |
+| Công thức phóng giao diện theo độ phân giải | Đổi công thức: nhận diện biểu tượng giảm, cần cắt ảnh mẫu |
+
+Ngôn ngữ khác tiếng Anh và tiếng Việt chưa được hỗ trợ. Hãy đổi ngôn ngữ game sang một trong hai.
+
+## Đã thấy khi chạy thật
+
+Trong máy ảo Android 13 x86_64 có dịch lệnh ARM64 (chi tiết ở [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md)):
+
+- Cài đủ bốn APK, `primaryCpuAbi=arm64-v8a`, phiên bản khớp.
+- Game khởi động không crash, vẽ được màn hình mở đầu, hiện số phiên bản 12.11.0.
+- Game dừng ở bước kết nối máy chủ, vì mạng của môi trường kiểm thử chặn các máy chủ của game.
+- Khi mất kết nối, game hiện hộp thoại có một nút và không tự kết nối lại; phải bấm nút đó.
+
+Mọi màn hình sau bước đăng nhập **chưa được nhìn thấy**.
+
+## Chưa rõ, cần kiểm tra trên game thật
+
+- Hình dạng màn hình lúc đang tìm đối thủ và lúc tải trận.
+- Vị trí các rương trong Phòng Vận may; ảnh rương dùng định dạng nén chưa giải mã được, nên có thể phải khoanh vùng.
+- Rương ngọc tím hoặc vàng trả thưởng tại chỗ hay qua hộp thoại. App xử lý cả hai.
+- Game có giới hạn việc chạy trên emulator hay không. Trong thư viện native không thấy chuỗi nào về phát hiện emulator hoặc root; phần Java và SDK quảng cáo chưa được kiểm tra.
+
+## Rủi ro về tài khoản
+
+Bảng ngôn ngữ của game có thông báo khóa tài khoản vì vi phạm Điều khoản Dịch vụ, và thông báo buộc nghỉ giải lao. Gặp một trong hai, app dừng phiên và báo cho bạn. App không tìm cách né các cơ chế này.

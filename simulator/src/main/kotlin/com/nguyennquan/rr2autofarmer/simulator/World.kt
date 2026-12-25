@@ -35,6 +35,11 @@ class Scenario(
     val loadingMs: Long = 1_200,
     /** Thức ăn lúc đầu; mỗi trận tốn 120. */
     val food: Int = 9_000,
+    /**
+     * Nghỉ bao lâu giữa hai lần vẽ. Emulator không có GPU phải vẽ bằng chính CPU mà app đang cần, nên mặc định không vẽ
+     * nhanh hết mức; 0 là vẽ ở mọi nhịp của màn hình.
+     */
+    val frameMs: Long = 50,
 )
 
 /** Những gì game mô phỏng thật sự nhận được, để đối chiếu với thống kê của app auto. */

@@ -49,7 +49,7 @@ class RecognitionTest {
     @After fun restore() = Phone.restoreDisplay()
 
     @Test fun knowsEveryScreenAtEverySize() {
-        val screens = Score("Màn hình"); val balances = Score("Số dư ở lâu đài"); val times = ArrayList<String>()
+        val screens = Score("Màn hình"); val balances = Score("Số dư ở lâu đài"); val times = ArrayList<String>(); val byScene = LinkedHashMap<Scene, ArrayList<Long>>()
         rig.start(FarmCommand.PROBE)
         for ((long, short) in SIZES) {
             Phone.resize(long, short)
@@ -60,6 +60,7 @@ class RecognitionTest {
                     val reading = next(long, short)
                     val seen = reading.observation
                     took += reading.tookMs
+                    byScene.getOrPut(scene, ::ArrayList) += reading.tookMs
                     val where = "${long}x$short $scene"
                     // UNKNOWN nghĩa là bộ nhận diện không nhận bừa: với màn hình lạ đó là câu trả lời đúng.
                     val kind = seen.screen.takeUnless { it == ScreenKind.UNKNOWN && scene.expected != ScreenKind.UNKNOWN }
@@ -67,8 +68,9 @@ class RecognitionTest {
                     if (scene == Scene.CASTLE) for ((field, value) in BALANCES) seen.numbers[field].let { balances.add(value, it?.value, (it?.confidence ?: 0f) >= sure, "$where $field") }
                 }
             }
-            times += "${long}x$short: nửa số lượt dưới ${took.percentile(50)} ms, 9 trên 10 lượt dưới ${took.percentile(90)} ms, chậm nhất ${took.max()} ms (${took.size} lượt)"
+            times += "${long}x$short: ${took.summary()}"
         }
+        times += byScene.map { (scene, took) -> "$scene: ${took.summary()}" }
         Evidence.write("nhan-dien-man-hinh.txt", listOf(screens, balances).joinToString("\n") + "\nThời gian một lượt:\n" + times.joinToString("\n"))
         assertEquals("$screens", 0, screens.wrong); assertEquals("$balances", 0, balances.wrong)
         assertTrue("$screens", screens.percent >= 95); assertTrue("$balances", balances.percent >= 90)
@@ -107,6 +109,8 @@ class RecognitionTest {
 
     /** Màn hình lớn hơn 1080 được thu nhỏ khi ghi. */
     private fun FrameSize.captured() = CaptureGeometry.fit(this).frame
+
+    private fun List<Long>.summary() = "nửa số lượt dưới ${percentile(50)} ms, 9 trên 10 lượt dưới ${percentile(90)} ms, chậm nhất ${max()} ms ($size lượt)"
 
     private fun List<Long>.percentile(p: Int) = sorted()[(size * p / 100).coerceAtMost(size - 1)]
 

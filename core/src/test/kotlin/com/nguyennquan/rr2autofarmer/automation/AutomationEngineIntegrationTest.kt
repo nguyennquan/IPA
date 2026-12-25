@@ -109,6 +109,16 @@ class AutomationEngineIntegrationTest {
         assertFalse("không bấm thử để thoát", UiElement.PAUSE_BUTTON in g.tapped)
     }
 
+    @Test fun `a phone that is too slow to follow the game is told so`() = runTest {
+        val g = game().apply { lookMs = 9_000 }
+        val e = engine(g)
+        drive(e, 900_000)
+        assertEquals(HaltCause.RECOVERY_FAILED, e.now.cause)
+        val told = e.stats.lastError.orEmpty()
+        assertTrue("đã báo: $told", "mỗi lượt nhận diện mất 9 giây" in told)
+        assertEquals(9_000L, e.now.recognitionMs)
+    }
+
     @Test fun `opponents above the limit are never attacked`() = runTest {
         val g = game(cups = listOf(501, 1000, 9999, 700, 800, 900, 650))
         val e = engine(g, real.copy(maximumSearchesPerBattle = 5))

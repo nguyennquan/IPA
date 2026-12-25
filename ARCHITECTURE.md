@@ -1,0 +1,170 @@
+# Kiến trúc
+
+## Tổng quan
+
+```mermaid
+flowchart LR
+    subgraph app["app (Android)"]
+        UI["Compose UI, MVVM"]
+        SM["SessionManager"]
+        CAP["ScreenCaptureManager<br/>MediaProjection"]
+        ACC["AccessibilityGestureService<br/>GestureDispatcher"]
+        OVL["FloatingOverlay"]
+        DATA["DataStore, Room"]
+    end
+    subgraph vision["vision (OpenCV)"]
+        IRE["ImageRecognitionEngine"]
+    end
+    subgraph core["core (Kotlin thuần)"]
+        ENG["AutomationEngine<br/>GameStateMachine"]
+        SAFE["SafetyManager"]
+    end
+    UI --> SM
+    OVL --> SM
+    SM --> ENG
+    CAP -- khung hình --> IRE
+    IRE -- ScreenObservation --> ENG
+    ENG -- xin phép từng cú chạm --> SAFE
+    ENG -- Gesture --> ACC
+    ENG -- số liệu, nhật ký --> DATA
+```
+
+| Module | Nội dung | Vì sao tách |
+|---|---|---|
+| `:core` | Máy trạng thái, luật chọn đối thủ, điều khiển trận, rương, an toàn, khôi phục, thống kê, cấu hình | Kotlin thuần, không biết Android. Toàn bộ quyết định test được trên JVM trong vài giây |
+| `:vision` | Nhận diện màn hình, template matching, OCR số, đọc asset của game | Chỉ phụ thuộc OpenCV, nên test trên JVM bằng đúng code chạy trên điện thoại |
+| `:app` | Màn hình, dịch vụ, quyền, lưu trữ | Phần gắn với Android |
+| `:simulator` | Game giả lập để kiểm thử, không nằm trong APK phát hành | Cho phép chạy trọn vòng farm trên emulator mà không cần game thật |
+
+Nguyên tắc xuyên suốt: **nhận diện chỉ mô tả, quyết định chỉ quyết định, thao tác chỉ thao tác.** Module `:vision` không biết app đang ở bước nào; engine không biết ảnh đến từ đâu; dịch vụ Trợ năng không biết vì sao nó phải chạm.
+
+## Một bước của vòng lặp
+
+`AutomationEngine` chạy trong một coroutine duy nhất, nên không bao giờ có hai cử chỉ chồng nhau. Mỗi bước:
+
+1. Hỏi tình trạng máy: quyền, pin, nhiệt độ, khóa màn hình, app đang ở trước (`SafetyManager.checkDevice`).
+2. Lấy khung hình mới nhất và nhận diện, chỉ đọc những vùng mà trạng thái hiện tại cần (`ObservationRequest`).
+3. Handler của trạng thái hiện tại quyết định bước tiếp theo.
+4. Nếu bước đó là một cú chạm, `SafetyManager.authorizeTap` duyệt. Bị từ chối thì không chạm.
+5. Kiểm tra lại tình trạng máy ngay trước khi gửi cử chỉ.
+
+Lệnh Tạm dừng, Dừng cắt ngang bước đang chạy. Dừng khẩn cấp hủy cử chỉ trước, dừng vòng lặp sau.
+
+## Máy trạng thái
+
+33 trạng thái, định nghĩa trong [GameState.kt](core/src/main/kotlin/com/nguyennquan/rr2autofarmer/automation/GameState.kt). Mỗi trạng thái có thời hạn, số lần thử tối đa, và danh sách trạng thái được phép đi tới. Đi sai danh sách là lỗi lập trình và làm phiên dừng, không bị bỏ qua.
+
+```mermaid
+stateDiagram-v2
+    [*] --> INITIALIZING
+    INITIALIZING --> CHECK_PERMISSIONS
+    CHECK_PERMISSIONS --> LAUNCH_GAME
+    LAUNCH_GAME --> WAIT_LOADING
+    WAIT_LOADING --> MAIN_MENU
+    MAIN_MENU --> CHECK_RESOURCES
+    CHECK_RESOURCES --> OPEN_BATTLE_MENU
+    OPEN_BATTLE_MENU --> SEARCH_OPPONENT
+    SEARCH_OPPONENT --> READ_OPPONENT_STATS
+    READ_OPPONENT_STATS --> VALIDATE_OPPONENT
+    VALIDATE_OPPONENT --> SKIP_OPPONENT: ngoài khoảng
+    VALIDATE_OPPONENT --> READ_OPPONENT_STATS: chưa chắc
+    SKIP_OPPONENT --> SEARCH_OPPONENT
+    VALIDATE_OPPONENT --> START_BATTLE: trong khoảng
+    START_BATTLE --> WAIT_BATTLE_LOADING
+    WAIT_BATTLE_LOADING --> IN_BATTLE
+    IN_BATTLE --> BATTLE_FINISHED
+    BATTLE_FINISHED --> VICTORY
+    BATTLE_FINISHED --> DEFEAT
+    VICTORY --> CLAIM_REWARD
+    DEFEAT --> CLAIM_REWARD
+    CLAIM_REWARD --> OPEN_CHEST
+    OPEN_CHEST --> COLLECT_ITEMS
+    COLLECT_ITEMS --> UPDATE_STATISTICS
+    UPDATE_STATISTICS --> RETURN_TO_MENU
+    RETURN_TO_MENU --> MAIN_MENU
+```
+
+Sơ đồ chỉ vẽ đường đi bình thường. Trong trận, `IN_BATTLE` đi qua `CHECK_HERO_HEALTH`, `USE_SPELL`, `SUMMON_TROOPS`, `MOVE_HERO` ở mỗi nhịp rồi quay về. Từ mọi trạng thái đang chạy đều có đường tới `RECOVERY`, `PAUSED`, `STOPPED` và `ERROR`.
+
+Điểm quan trọng nhất: **`START_BATTLE` chỉ có một đường vào, từ `VALIDATE_OPPONENT`.** Sau khi khôi phục hoặc tiếp tục, app nhìn màn hình để biết mình ở đâu, nhưng không bao giờ được "nhận ra" mình đang ở bước tấn công.
+
+## Chọn đối thủ
+
+1. `OpponentReader` đọc con số bằng hai cách độc lập: OCR (ML Kit) và so khớp từng chữ số với font của chính game (`DigitReader`). Hai cách khác nhau thì độ tin cậy bị hạ xuống dưới mọi ngưỡng cho phép.
+2. `OpponentValidator` chỉ kết luận khi nhiều khung hình khác nhau (mặc định 3) cùng cho một số.
+3. Kết luận có đúng ba loại: đánh, bỏ qua, đọc lại. Đọc lại quá số lần cho phép thì bỏ qua.
+
+Không có đường nào biến "không đọc được" thành 0: kiểu dữ liệu của lần đọc là `Int?`, và `null` không bao giờ được so với khoảng cup.
+
+## Các lớp an toàn khi chạm
+
+`SafetyManager` là danh sách cho phép, không phải danh sách cấm. Một nút chỉ được nhấn khi có trong danh sách, đúng trạng thái, đúng màn hình, đúng loại chi phí, đủ tin cậy và đang sáng.
+
+- Giá bằng đá quý hoặc tiền thật: luôn bị từ chối.
+- Giá không đọc được: từ chối và tạm dừng.
+- Chỉ nút Tấn công được tốn thức ăn, chỉ nút đối thủ khác được tốn vàng.
+- Các nút cửa hàng, hồi sinh, thử lại bằng đá quý, mua không có trong danh sách.
+
+Bốn thiết lập `AllowPremiumCurrencySpending`, `AllowPaidChest`, `AllowPaidRevive`, `AllowInAppPurchase` là getter trả về `false`, không nằm trong constructor, nên cả file cấu hình nhập từ ngoài cũng không bật được.
+
+## Nhận diện
+
+1. `GameAssetLoader` đọc biểu tượng và font từ bản game đang cài, chỉ đọc. App không kèm asset nào của game.
+2. `GameUiScale` tính trước cỡ biểu tượng theo độ phân giải, cùng công thức với game, nên không phải dò nhiều tỷ lệ.
+3. `TemplateMatcher` so khớp có mask, từ thô đến tinh.
+4. `LabelFinder` tìm nhãn tiếng Anh và tiếng Việt trong kết quả OCR, chịu được lỗi nhỏ.
+5. `ScreenClassifier` kết hợp chữ và biểu tượng thành một trong các loại màn hình, kèm độ tin cậy.
+6. Vùng bị cửa sổ nổi che được đánh dấu là không nhìn thấy, không đoán.
+
+`Mat` tạm nằm trong `matScope` và được giải phóng ngay cả khi có exception.
+
+## Điều khiển trận
+
+Game không có auto battle, và app không có bản đồ. `HeroController` dẫn hero bằng phản hồi: nền còn trôi nghĩa là hero còn đi được, đứng yên quá lâu thì thử hướng khác. `TroopController` và `SpellController` chỉ chọn ô đang sáng và giãn dần nhịp nhấn khi ô không phản ứng. Mọi việc của một nhịp được gộp thành một cử chỉ đa điểm.
+
+## Ghi màn hình và cử chỉ
+
+- `ScreenCaptureManager` giữ đúng một khung hình mới nhất trong `ImageReader`. Cạnh ngắn bị giới hạn ở 1080 pixel để tiết kiệm bộ nhớ.
+- `CaptureGeometry` đổi tọa độ khung hình sang tọa độ màn hình, kể cả khi hai cỡ khác nhau.
+- `FarmForegroundService` có kiểu `mediaProjection`. Mỗi lần bắt đầu cần một lần đồng ý mới của người dùng.
+- `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước.
+
+## Lưu trữ
+
+| Dữ liệu | Nơi lưu |
+|---|---|
+| Cấu hình | DataStore, dạng JSON. File hỏng thì về mặc định an toàn (Chạy thử bật) |
+| Phiên farm, nhật ký | Room |
+| Bộ căn chỉnh, ảnh mẫu, ảnh chụp | Thư mục riêng của app |
+
+## Đối chiếu với tên trong yêu cầu
+
+Vài thành phần có tên khác với bản yêu cầu vì được chia nhỏ theo trách nhiệm.
+
+| Tên trong yêu cầu | Trong code |
+|---|---|
+| AutomationEngine, GameStateMachine, SafetyManager, RecoveryManager | cùng tên, `:core` |
+| GameStateDetector | `ScreenClassifier` và `ImageRecognitionEngine` trong `:vision`, `ScreenRouter` trong `:core` |
+| ScreenCaptureManager, AccessibilityGestureService, SessionManager, LogManager, CalibrationManager | cùng tên, `:app` |
+| ImageRecognitionEngine | cùng tên, `:vision` |
+| TemplateMatchingEngine | `TemplateMatcher`, `IconFinder` |
+| OCRManager | `MlKitTextReader`, `DigitReader`, `NumberReader` |
+| OpponentScanner, OpponentValidator | cùng tên, `:core` |
+| BattleController | `BattleHandler`, `BattleMonitor` |
+| HeroController, TroopController, SpellController | cùng tên, `:core` |
+| RewardCollector | `ClaimRewardHandler`, `CollectItemsHandler` |
+| ChestManager, ResourceTracker, StatisticsManager | cùng tên, `:core` |
+| FloatingOverlayService | `FloatingOverlay` (cửa sổ) và `FarmForegroundService` (dịch vụ) |
+
+Các package `app`, `core`, `automation`, `vision`, `ocr`, `battle`, `reward`, `navigation`, `capture`, `accessibility`, `overlay`, `calibration`, `database`, `settings`, `statistics`, `recovery` nằm trải trên ba module. Code kiểm thử nằm trong package `testing` của các bộ test và trong module `:simulator`.
+
+## Kiểm thử
+
+| Tầng | Chạy ở đâu | Kiểm tra gì |
+|---|---|---|
+| Unit test `:core:test`, `:vision:test` | JVM | Từng luật, từng bộ đọc |
+| Integration test `integrationTest` | JVM | Engine thật với game mô phỏng trong bộ nhớ; nhận diện trên khung hình ghép |
+| Test thiết bị `app/src/androidTest` | Emulator | APK thật với ghi màn hình, cử chỉ, ML Kit thật, và app `:simulator` thay cho game |
+| Chạy với game thật | Emulator hoặc máy của bạn | [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md) |
+
+Bản phát hành không chứa công tắc nào để đổi sang trình mô phỏng. APK test thay lớp `Application` khi chạy, nên code phát hành giữ nguyên.

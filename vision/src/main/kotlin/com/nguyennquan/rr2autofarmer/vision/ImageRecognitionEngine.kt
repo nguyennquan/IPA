@@ -108,7 +108,7 @@ class ImageRecognitionEngine(
         return if (tokens.size > 1) NumberReading(null, 0f, tokens.joinToString(" / ") { it.text }) else numbers.read(scene, area, strict = true)
     }
 
-    /** Rương trong Phòng may mắn chỉ miễn phí khi trên nó không có giá nào. */
+    /** Rương trong Phòng Vận may chỉ miễn phí khi trên nó không có giá nào. */
     private fun chests(scene: Scene, templates: List<Pair<CalibrationRegion, IconMatch>>): List<DetectedElement> {
         val drawn = calibration?.pixels(CalibrationRegion.CHEST, scene.frame.size).orEmpty()
         val matched = templates.filter { it.first == CalibrationRegion.CHEST }.map { it.second.bounds }.filter { m -> drawn.none { it.intersects(m) } }

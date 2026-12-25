@@ -61,8 +61,8 @@ enum class Place(val title: String) {
 
 @Composable
 fun FarmApp(app: AppContainer) {
-    val context = LocalContext.current
-    val farm = viewModel { FarmViewModel(app, context) }
+    val context = LocalContext.current.applicationContext
+    val farm = viewModel { FarmViewModel(app) { PermissionState.read(context) } }
     val session by farm.session.collectAsStateWithLifecycle()
     var place by rememberSaveable { mutableStateOf(Place.DASHBOARD) }
     LifecycleResumeEffect(Unit) {

@@ -51,7 +51,7 @@ internal object ClaimRewardHandler : StateHandler {
         return when (observation.screen) {
             ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT, ScreenKind.REWARD ->
                 if (!session.settings.autoCollectRewards) Step.Wait() else observation.firstOf(collectButtons)?.let { Step.Tap(it) } ?: Step.Wait()
-            ScreenKind.CHAMBER_OF_FORTUNE, ScreenKind.CHAMBER_TRAP -> Step.Go(GameState.OPEN_CHEST, "vào phòng may mắn")
+            ScreenKind.CHAMBER_OF_FORTUNE, ScreenKind.CHAMBER_TRAP -> Step.Go(GameState.OPEN_CHEST, "vào Phòng Vận may")
             ScreenKind.ITEM_FOUND -> Step.Go(GameState.COLLECT_ITEMS, "có vật phẩm")
             ScreenKind.MAIN_MENU -> Step.Go(GameState.UPDATE_STATISTICS, "đã về lâu đài")
             else -> session.follow(state)

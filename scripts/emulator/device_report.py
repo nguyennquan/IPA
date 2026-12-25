@@ -88,7 +88,7 @@ def main(folder, name):
     device = (out / "device.txt").read_text()
     marks = {PASSED: "PASS", FAILED: "FAILED", "skipped": "bỏ qua"}
     rows = [f"## {name}", "", totals, "", "```", device.strip(), "```", "", "| Lớp | Test | Kết quả |", "|---|---|---|"]
-    rows += [f"| {cls} | {test} | {marks[result]} |" for cls, test, result, _ in tests]
+    rows += [f"| {cls} | {test} | {marks[result]} |" for cls, test, result, _ in tests] + [f"| {run} | | KHÔNG CHẠY HẾT |" for run, _ in unfinished]
     rows += ["", "Các test này chạy với trình mô phỏng game của dự án, không phải Royal Revolt 2 thật."]
     figures = sorted((out / "test-evidence").glob("*.txt"))
     for figure in figures:
@@ -105,7 +105,8 @@ def main(folder, name):
         annotate("error", f"{name}: {run} không chạy hết", trouble[:1500])
     for kind, detail in broken[:2]:
         annotate("error", f"{name}: {kind} của app", detail[:3000])
-    annotate("notice", name, totals + "\n" + device + "\n".join(f"{marks[r]} {c}.{t}" for c, t, r, _ in tests))
+    results = [f"{marks[r]} {c}.{t}" for c, t, r, _ in tests] + [f"KHÔNG CHẠY HẾT {run}" for run, _ in unfinished]
+    annotate("notice", name, totals + "\n" + device + "\n".join(results))
     for start in range(0, len(figures), 3):
         annotate("notice", f"{name}: số đo {start // 3 + 1}", "\n\n".join(f"[{f.stem}]\n{f.read_text().strip()[:6000]}" for f in figures[start:start + 3]))
     return 1 if count[FAILED] or unfinished or broken else 0

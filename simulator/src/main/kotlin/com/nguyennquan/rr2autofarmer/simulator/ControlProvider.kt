@@ -40,6 +40,7 @@ class ControlProvider : ContentProvider() {
             offerEvery = b.getInt("offerEvery", usual.offerEvery),
             loadingMs = b.getLong("loadingMs", usual.loadingMs),
             food = b.getInt("food", usual.food),
+            frameMs = b.getLong("frameMs", usual.frameMs),
         )
     }
 

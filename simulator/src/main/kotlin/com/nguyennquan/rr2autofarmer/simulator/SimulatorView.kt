@@ -100,7 +100,7 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         canvas.scale(layout.pixelsPerUnit, layout.pixelsPerUnit)
         canvas.draw(world.scene)
         canvas.restore()
-        postInvalidateOnAnimation()
+        postInvalidateDelayed(world.scenario.frameMs)
     }
 
     private fun Canvas.draw(scene: Scene) {

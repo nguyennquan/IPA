@@ -2,6 +2,7 @@ package com.nguyennquan.rr2autofarmer.ocr
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import androidx.core.graphics.createBitmap
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -38,7 +39,7 @@ class MlKitTextReader : TextReader {
     }
 
     private fun bitmapFor(width: Int, height: Int): Bitmap =
-        picture?.takeIf { it.width == width && it.height == height } ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        picture?.takeIf { it.width == width && it.height == height } ?: createBitmap(width, height)
 
     private suspend fun recognize(bitmap: Bitmap): Text = suspendCancellableCoroutine { done ->
         recognizer.process(InputImage.fromBitmap(bitmap, 0))

@@ -27,7 +27,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -48,7 +49,7 @@ fun PictureEditor(image: ImageBitmap, selection: RelativeRect?, saved: List<Rela
     val measurer = rememberTextMeasurer()
     val label = MaterialTheme.typography.labelSmall
     // Chừa chỗ để vẫn cuộn được trang khi máy nằm ngang.
-    val tallest = (LocalConfiguration.current.screenHeightDp * 0.7f).dp
+    val tallest = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.7f).toDp() }
     Canvas(
         modifier.heightIn(max = tallest).fillMaxWidth().aspectRatio(image.width.toFloat() / image.height, matchHeightConstraintsFirst = true)
             .clipToBounds().background(Palette.Stone)

@@ -21,6 +21,7 @@ import com.nguyennquan.rr2autofarmer.automation.handlers.StatisticsHandler
 import com.nguyennquan.rr2autofarmer.automation.handlers.ValidateHandler
 import com.nguyennquan.rr2autofarmer.recovery.Problem
 import com.nguyennquan.rr2autofarmer.settings.FarmSettings
+import com.nguyennquan.rr2autofarmer.statistics.DisplayText
 import com.nguyennquan.rr2autofarmer.statistics.StatisticsManager
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
@@ -46,6 +47,8 @@ data class EngineSnapshot(
     val screen: ScreenKind = ScreenKind.UNKNOWN,
     val opponentCup: Int? = null,
     val opponentConfidence: Float? = null,
+    /** Từ lúc lấy khung hình gần nhất tới lúc hiểu xong nó. */
+    val recognitionMs: Long? = null,
 )
 
 /**
@@ -185,7 +188,7 @@ class AutomationEngine(
         val step = when {
             !expired -> handler.handle(session, current)
             current == GameState.RECOVERY -> Step.Halt(HaltCause.RECOVERY_FAILED)
-            else -> Step.Go(GameState.RECOVERY, "quá ${limitMs / 1000} giây ở bước ${current.label}", Problem.TIMEOUT)
+            else -> Step.Go(GameState.RECOVERY, "quá ${limitMs / 1000} giây ở bước ${current.label}${slowness()}", Problem.TIMEOUT)
         }
         publish()
         execute(current, step)
@@ -345,9 +348,16 @@ class AutomationEngine(
     private fun remember(seen: ScreenObservation) {
         noFrameSinceMs = null
         session.observation = seen
+        state.update { it.copy(recognitionMs = now() - seen.timeMs) }
         gate.onScreen(seen.screen)
         if (seen.screen == ScreenKind.BATTLE) battleFrameMs = now()
         session.unknownSinceMs = if (seen.screen in unclear) session.unknownSinceMs ?: now() else null
+    }
+
+    /** Máy đọc màn hình quá chậm thì bước nào cũng quá hạn, nên phải nói ra nguyên nhân thật. */
+    private fun slowness(): String {
+        val look = state.value.recognitionMs ?: 0
+        return if (look < SLOW_LOOK_MS) "" else ", mỗi lượt nhận diện mất ${DisplayText.rate(look / 1_000.0)} giây"
     }
 
     private fun publish() = state.update { previous ->
@@ -386,6 +396,7 @@ class AutomationEngine(
         const val LAUNCH_WAIT_MS = 4_000L
         const val REOPEN_AFTER_MS = 10_000L
         const val NO_FRAME_LIMIT_MS = 8_000L
+        const val SLOW_LOOK_MS = 2_000L
         const val MIN_BATTLE_GAP_MS = 20L
         const val MAX_RECOVERY_STREAK = 6
         val unclear = setOf(ScreenKind.UNKNOWN, ScreenKind.BLACK, ScreenKind.POPUP)

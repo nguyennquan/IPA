@@ -28,7 +28,7 @@ sealed interface ChestChoice {
 }
 
 /**
- * Chọn rương trong một lần vào Phòng may mắn. Chỉ mở rương miễn phí, mỗi rương một lần.
+ * Chọn rương trong một lần vào Phòng Vận may. Chỉ mở rương miễn phí, mỗi rương một lần.
  *
  * Rương được coi là đã mở khi game hiện vật phẩm hoặc bẫy, hoặc khi chính nó đổi hình sau cú chạm.
  */

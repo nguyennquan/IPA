@@ -14,6 +14,7 @@ import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.SlotState
 import com.nguyennquan.rr2autofarmer.vision.UiElement
+import kotlinx.coroutines.delay
 
 /**
  * MÔ PHỎNG, chỉ để kiểm tra logic của engine. Đây không phải Royal Revolt 2 và kết quả ở đây không được tính là
@@ -72,6 +73,9 @@ class SimulatedGame(
     var attackRefused = false
     var heroFallsAt: Long? = null
     var throwOnObserve = false
+
+    /** Thời gian máy cần để nhận diện một khung hình. */
+    var lookMs = 0L
 
     val currentCup: Int? get() = cups.getOrElse(opponent) { cups.last() }
 
@@ -150,7 +154,9 @@ class SimulatedGame(
             troops = (1..3).map { SlotState(it, RectPx(300 + 100 * it, 640, 380 + 100 * it, 700), t % 3_000 < 1_500, 0.95f) },
             spells = (1..3).map { SlotState(it, RectPx(800 + 100 * it, 640, 880 + 100 * it, 700), t % 7_000 < 1_000, 0.95f) },
         ) else null
-        return ScreenObservation(++frame, now(), FrameSize(1280, 720), kind, 0.95f, elements(), numbers, hud, if (kind == ScreenKind.OPPONENT) "opponent-$opponent" else null)
+        val seenAt = now()
+        delay(lookMs)
+        return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements(), numbers, hud, if (kind == ScreenKind.OPPONENT) "opponent-$opponent" else null)
     }
 
     override suspend fun perform(gesture: Gesture): Boolean {

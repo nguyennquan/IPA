@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -101,7 +104,6 @@ private fun CalibrationPage(ui: CalibrationUi, model: CalibrationViewModel, miss
         if (picture != null) {
             PictureEditor(picture.image, ui.selection, ui.saved, ui.boxes, model::select)
             Hint("Kéo một ngón để khoanh vùng, dùng hai ngón để phóng to.")
-            if (ui.findings.isNotEmpty()) Ledger(ui.findings)
             RegionTools(ui, picture.size, model)
             Accuracy(ui, picture, model)
         }
@@ -173,7 +175,16 @@ private fun RegionTools(ui: CalibrationUi, size: FrameSize, model: CalibrationVi
         ActionButton("Thử nhận diện cả ảnh", { model.testRecognition() }, enabled = free)
         if (ui.saved.isNotEmpty()) ActionButton("Xóa vùng đã lưu", { model.clearRegion() }, weight = Weight.DANGER, enabled = free)
     }
+    if (ui.findings.isNotEmpty()) Outcome(ui.findings)
     if (naming) NameDialog("Đặt tên cho ảnh mẫu", "Lưu ảnh mẫu", ui.region.label, { naming = false }) { model.cutTemplate(it) }
+}
+
+/** Kết quả của nút vừa bấm. Nằm ngay dưới nút và tự cuộn vào màn hình, để cầm ngang máy vẫn thấy có gì xảy ra. */
+@Composable
+private fun Outcome(rows: List<Pair<String, String>>) {
+    val view = remember { BringIntoViewRequester() }
+    LaunchedEffect(rows) { view.bringIntoView() }
+    Ledger(rows, Modifier.bringIntoViewRequester(view))
 }
 
 /** Tọa độ pixel của vùng đang khoanh, sửa được bằng bàn phím cho chính xác. */
@@ -229,7 +240,7 @@ private fun Accuracy(ui: CalibrationUi, picture: OpenPicture, model: Calibration
 @Composable
 private fun Report(report: AccuracyReport, number: String) {
     fun line(t: Tally) = if (t.total == 0) "chưa có đáp án" else "đúng ${t.correct}, sai ${t.wrong}, không nhận ra ${t.missed} (${DisplayText.percent(t.correctPercent)})"
-    Ledger(listOf("Loại màn hình" to line(report.screens), number to line(report.numbers), "Thời gian trung bình" to "${report.averageMs} ms mỗi ảnh"))
+    Outcome(listOf("Loại màn hình" to line(report.screens), number to line(report.numbers), "Thời gian trung bình" to "${report.averageMs} ms mỗi ảnh"))
 }
 
 // --- ảnh mẫu ---

@@ -8,6 +8,7 @@
 # Biến:   PATIENCE  nhân mọi thời gian chờ trên máy chậm (mặc định 1)
 #         MINUTES   thời lượng của nhóm stability (mặc định 30)
 #         ONLY      chỉ chạy các lớp khớp biểu thức này, ví dụ ONLY=OverlayTest
+#         LIMIT_MINUTES  tổng thời gian cho mọi test (mặc định 100); hết giờ thì dừng để còn kịp viết báo cáo
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 apks=$1; out=$2; group=${3:-standard}
@@ -45,24 +46,28 @@ adb logcat -G 16M; adb logcat -c
 adb logcat -v threadtime > "$out/logcat.txt" & logger=$!
 adb shell run-as "$app" rm -rf files/test-evidence
 
+ends=$((SECONDS + ${LIMIT_MINUTES:-100} * 60))
 run() { # run <tên lần chạy> <lớp hoặc lớp#test> [tham số thêm cho am instrument]
   local name=$1 class=$2; shift 2
   if [ -n "${ONLY:-}" ] && ! [[ $class =~ $ONLY ]]; then return; fi
   echo "$(date +%T) $name"
+  local left=$((ends - SECONDS))
+  if [ "$left" -lt 60 ]; then echo "Hết thời gian trước khi chạy tới đây" > "$out/raw/$name.txt"; return; fi
   # `am instrument` buộc dừng app trước khi chạy. Nếu lúc đó hệ thống đang kết nối dịch vụ Trợ năng của app thì
   # Android kẹt lại ở bước kết nối, nên phải tắt dịch vụ trước; từng test sẽ tự bật lại.
   adb shell settings delete secure enabled_accessibility_services > /dev/null; sleep 2
-  timeout 5400 adb shell am instrument -w -r -e class "$app.$class" -e patience "${PATIENCE:-1}" "$@" \
+  timeout "$left" adb shell am instrument -w -r -e class "$app.$class" -e patience "${PATIENCE:-1}" "$@" \
     "$app.test/$app.testing.SimulationTestRunner" > "$out/raw/$name.txt" 2>&1
 }
 
+run SpeedTest vision.SpeedTest
 if [ "$group" = stability ]; then
   run StabilityTest automation.StabilityTest -e minutes "${MINUTES:-30}"
 else
   run RestartTest-write 'settings.RestartTest#writes' -e restart write
   run RestartTest-read 'settings.RestartTest#readsBack' -e restart read
   for class in ui.AppScreensTest capture.CaptureTest accessibility.GestureTest overlay.OverlayTest calibration.CalibrationTest \
-    vision.RecognitionTest automation.InterruptionTest automation.FarmLoopTest; do
+    automation.FarmLoopTest automation.InterruptionTest vision.RecognitionTest; do
     run "${class##*.}" "$class"
   done
 fi

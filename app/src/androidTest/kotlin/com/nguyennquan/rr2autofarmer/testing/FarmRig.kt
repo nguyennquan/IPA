@@ -62,9 +62,9 @@ class FarmRig : TestRule {
 
     /** Những gì app và trình mô phỏng đang nghĩ, để hiểu một test hỏng mà không cần xem lại logcat. */
     private fun situation(): String = runCatching {
-        val engine = ui.engine; val game = Simulator.journal
-        val log = runBlocking { app.log.latest(15).first() }.reversed().joinToString("\n") { "  [${it.state}] ${it.message}" }
-        "App: ${ui.mode}, ${engine.state}, ${engine.cause}, ${engine.message}\n" +
+        val engine = ui.engine; val game = Simulator.journal; val now = app.now()
+        val log = runBlocking { app.log.latest(15).first() }.reversed().joinToString("\n") { "  ${(it.timeMs - now) / 1_000} giây [${it.state}] ${it.message}" }
+        "App: ${ui.mode}, ${engine.state}, ${engine.cause}, ${engine.message}, một lượt nhận diện ${engine.recognitionMs ?: ui.probe?.tookMs} ms\n" +
             "Trình mô phỏng: ${game.scene}, ${game.touches} chạm, ${game.missed} trượt, ${game.opponents} đối thủ, ${game.battles} trận\nNhật ký:\n$log"
     }.getOrElse { "Không hỏi được tình trạng: $it" }
 
