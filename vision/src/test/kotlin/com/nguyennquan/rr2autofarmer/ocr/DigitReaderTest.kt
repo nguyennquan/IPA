@@ -33,6 +33,34 @@ class DigitReaderTest {
         assertEquals("12500", read("12.500", 32, 6)?.text)
     }
 
+    /** Vẽ từng phần của con số với khoảng trống [gap] (tính theo chiều cao chữ số) giữa hai phần. */
+    private fun readParts(parts: List<String>, gap: Double, separator: String?, height: Int = 32): DigitReading? {
+        val frame = Pictures.noise(420, 90, 21)
+        var x = 60
+        for ((i, part) in parts.withIndex()) {
+            if (i > 0) {
+                if (separator != null) Pictures.numberOn(frame, separator, (x + (gap / 2 - 0.12) * height).toInt(), 58, height)
+                x += (gap * height).toInt()
+            }
+            Pictures.numberOn(frame, part, x, 58, height)
+            x += Pictures.inkWidth(part, height)
+        }
+        return reader.read(frame, RectPx(20, 5, x + 40, 85), focusX = x - 30f)
+    }
+
+    @Test fun `a wide thousands separator does not drop the leading digits`() {
+        for (gap in listOf(0.45, 0.6, 0.75, 0.9)) for (mark in listOf(",", ".")) {
+            assertEquals("cách $gap, dấu '$mark'", "1250", readParts(listOf("1", "250"), gap, mark)?.text)
+        }
+    }
+
+    @Test fun `digits a little apart without a separator are never read as a shorter number`() {
+        for (gap in listOf(0.7, 0.9, 1.1)) {
+            val reading = readParts(listOf("1", "250"), gap, null)
+            assertTrue("cách $gap đọc thành $reading", reading == null || reading.confidence < 0.5f || reading.text == "1250")
+        }
+    }
+
     @Test fun `other text colours still work`() {
         assertEquals("432", read("432", 30, 7, Color(120, 230, 90))?.text)
         assertEquals("432", read("432", 30, 8, Color(255, 120, 100))?.text)

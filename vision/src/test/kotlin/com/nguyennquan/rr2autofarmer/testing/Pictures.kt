@@ -70,7 +70,14 @@ internal object Pictures {
         return m
     }
 
-    val font: Font = Font(Font.SANS_SERIF, Font.BOLD or Font.ITALIC, 100)
+    /** Dùng font đóng kèm app thay vì font hệ thống, để mọi máy vẽ ra cùng một ảnh. */
+    val font: Font = Font.createFont(Font.TRUETYPE_FONT, File("../app/src/main/res/font/be_vietnam_pro_semibold.ttf")).deriveFont(Font.ITALIC, 100f)
+
+    /** Bề ngang phần mực của [text] khi vẽ bằng [numberOn] với chiều cao chữ số [digitHeight]. */
+    fun inkWidth(text: String, digitHeight: Int): Int {
+        val context = java.awt.font.FontRenderContext(null, true, true)
+        return font.deriveFont(digitHeight / 0.72f).createGlyphVector(context, text).visualBounds.let { it.x + it.width }.toInt()
+    }
 
     /** Chữ sáng viền tối trên nền nhiễu, giống cách game vẽ số. Trả về ảnh và chiều cao chữ số. */
     fun numberOn(background: Mat, text: String, x: Int, baseline: Int, digitHeight: Int, fill: Color = Color(255, 250, 235), outline: Color = Color(40, 25, 20)) {

@@ -130,7 +130,7 @@ class DigitReader(private val glyphs: DigitGlyphs) {
         val whole = parts.filter { (r) ->
             r.height >= gray.rows() * 0.28 && r.width >= 3 && r.x > 0 && r.y > 0 && r.right < gray.cols() && r.bottom < gray.rows()
         }
-        val row = nearestNumber(whole, focus) ?: return@matScope null
+        val row = nearestNumber(whole, parts, focus) ?: return@matScope null
         if (row.size > MAX_DIGITS || mayBeCut(row, parts, gray.cols(), closedLeft, closedRight)) return@matScope null
         val digits = row.map { part ->
             val ink = mat()
@@ -142,23 +142,36 @@ class DigitReader(private val glyphs: DigitGlyphs) {
     }
 
     /** Dãy hình cùng chiều cao, cùng hàng và sát nhau, gần tâm cần đọc nhất; cùng khoảng cách thì lấy dãy lớn hơn. */
-    private fun nearestNumber(parts: List<Part>, focus: Double): List<Part>? {
-        val clusters = parts.flatMap { seed ->
-            val h = seed.box.height
-            val row = parts.filter { abs(it.box.height - h) <= h * 0.14 && abs(it.box.middleY - seed.box.middleY) <= h * 0.12 }.sortedBy { it.box.x }
-            split(row, h * MAX_GAP)
-        }
+    private fun nearestNumber(whole: List<Part>, parts: List<Part>, focus: Double): List<Part>? {
+        val clusters = whole.flatMap { seed -> split(whole.filter { it.box.looksLikeNeighbourOf(seed.box) }.sortedBy { it.box.x }, parts) }
         fun distance(c: List<Part>) = maxOf(0.0, c.first().box.x - focus, focus - c.last().box.right)
         return clusters.minWithOrNull(compareBy<List<Part>> { distance(it) }.thenByDescending { c -> c.sumOf { it.box.area() } })
     }
 
-    private fun split(row: List<Part>, maxGap: Double): List<List<Part>> {
+    private fun split(row: List<Part>, parts: List<Part>): List<List<Part>> {
         val clusters = arrayListOf(arrayListOf(row.first()))
-        for (part in row.drop(1)) if (part.box.x - clusters.last().last().box.right > maxGap) clusters += arrayListOf(part) else clusters.last() += part
+        for (part in row.drop(1)) if (joined(clusters.last().last().box, part.box, parts)) clusters.last() += part else clusters += arrayListOf(part)
         return clusters
     }
 
-    /** Dãy số có thể còn chữ số khác bị mép vùng cắt mất hoặc bị dính vào nền ngay bên cạnh. */
+    /** Hai chữ số thuộc cùng một số khi sát nhau, hoặc khi giữa chúng có dấu phẩy hay dấu chấm ngăn hàng nghìn. */
+    private fun joined(left: Rect, right: Rect, parts: List<Part>): Boolean {
+        val height = left.height
+        val gap = right.x - left.right
+        if (gap <= height * MAX_GAP) return true
+        val slack = height * 0.15 // chữ nghiêng nên dấu phẩy có thể lấn xuống dưới chữ số bên cạnh
+        return gap <= height * MAX_GAP_WITH_MARK && parts.any { (box) ->
+            box.x >= left.right - slack && box.right <= right.x + slack && box.height <= height * 0.5 && box.middleY >= left.middleY + height * 0.25
+        }
+    }
+
+    private fun Rect.looksLikeNeighbourOf(other: Rect) =
+        abs(height - other.height) <= other.height * 0.14 && abs(middleY - other.middleY) <= other.height * 0.12
+
+    /**
+     * Dãy số có thể còn chữ số khác: bị mép vùng cắt mất, bị dính vào nền ngay bên cạnh, hoặc đứng cách ra một chút
+     * nên không chắc có thuộc cùng con số hay không.
+     */
     private fun mayBeCut(row: List<Part>, parts: List<Part>, width: Int, closedLeft: Boolean, closedRight: Boolean): Boolean {
         val height = row.maxOf { it.box.height }
         val top = row.minOf { it.box.y }; val bottom = row.maxOf { it.box.bottom }
@@ -168,6 +181,7 @@ class DigitReader(private val glyphs: DigitGlyphs) {
             if (box.x >= left && box.right <= right || minOf(bottom, box.bottom) <= maxOf(top, box.y)) return@any false
             val onLeft = box.x < left
             val gap = if (onLeft) left - box.right else box.x - right
+            if (gap <= height * DOUBTFUL_GAP && box.looksLikeNeighbourOf(row.first().box)) return@any true
             val touchesSide = if (onLeft) box.x <= 0 else box.right >= width
             val closed = if (onLeft) closedLeft else closedRight
             if (touchesSide && !closed) gap < height * MAX_GAP && box.height >= height * 0.12 else gap < height * NEAR && box.height >= height * 0.55
@@ -194,6 +208,8 @@ class DigitReader(private val glyphs: DigitGlyphs) {
         const val WORK_HEIGHT = 72.0
         const val MAX_DIGITS = 9
         const val MAX_GAP = 0.6
+        const val MAX_GAP_WITH_MARK = 1.0
+        const val DOUBTFUL_GAP = 1.5
         const val NEAR = 0.3
         const val MARGIN = 0.35
         const val CONTESTED = 0.6f
