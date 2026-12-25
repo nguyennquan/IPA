@@ -1,0 +1,282 @@
+package com.nguyennquan.rr2autofarmer.automation
+
+import com.nguyennquan.rr2autofarmer.settings.DefenseMetric
+import com.nguyennquan.rr2autofarmer.settings.FarmSettings
+import com.nguyennquan.rr2autofarmer.vision.Cost
+import com.nguyennquan.rr2autofarmer.vision.ScreenKind
+import com.nguyennquan.rr2autofarmer.vision.UiElement
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AutomationEngineTest {
+    private val real = FarmSettings(dryRunMode = false, defenseMetric = DefenseMetric.OPPONENT_TROPHIES)
+    private val logs = mutableListOf<LogEntry>()
+    private val screenshots = mutableListOf<String>()
+
+    private fun TestScope.engine(game: SimulatedGame, settings: FarmSettings = real) = AutomationEngine(
+        settings = settings, observer = game, gestures = game, device = game, launcher = game,
+        log = { logs += it }, diagnostics = { screenshots += it; "/local/$it.png" }, now = { testScheduler.currentTime },
+    )
+
+    private fun TestScope.game(cups: List<Int?> = listOf(100), wins: (Int) -> Boolean = { true }, chests: Int = 3, trapAt: Int = 2) =
+        SimulatedGame({ testScheduler.currentTime }, cups, wins, chests, trapAt)
+
+    /** Chạy engine tối đa [ms] mili giây ảo rồi luôn dừng nó. */
+    private fun TestScope.drive(engine: AutomationEngine, ms: Long, during: suspend () -> Unit = {}) {
+        val job = launch { engine.run() }
+        val script = launch { during() }
+        advanceTimeBy(ms)
+        script.cancel()
+        engine.stop()
+        advanceTimeBy(5_000)
+        assertTrue("engine phải tự thoát sau khi dừng", job.isCompleted)
+    }
+
+    private val AutomationEngine.now get() = snapshot.value
+    private val AutomationEngine.stats get() = statistics.current.value
+
+    @Test fun `one full loop skips strong opponents and attacks the weak one`() = runTest {
+        val g = game(cups = listOf(900, 1200, 320))
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000)
+        assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
+        assertEquals(listOf<Int?>(320), g.attackedCups)
+        assertEquals(3, e.stats.searched); assertEquals(2, e.stats.skipped); assertEquals(150L, e.stats.goldSpent)
+        assertEquals(1, e.stats.battles); assertEquals(1, e.stats.wins); assertEquals(0, e.stats.losses)
+        assertEquals(120L, e.stats.foodSpent)
+        assertEquals(2, e.stats.chestsOpened); assertEquals(1, e.stats.loops)
+        assertEquals(4, e.stats.earnedPearls)
+        assertTrue(g.slotTaps > 0)
+    }
+
+    @Test fun `many loops run without any user action`() = runTest {
+        val g = game(cups = listOf(100, 501, 200, 499, 1000, 500, 0))
+        val e = engine(g, real.copy(maximumBattles = 10))
+        drive(e, 3_600_000)
+        assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
+        assertEquals(10, e.stats.battles); assertEquals(10, e.stats.wins); assertEquals(10, e.stats.loops)
+        assertTrue(g.attackedCups.toString(), g.attackedCups.all { it != null && it in 0..500 })
+        assertTrue(g.tapped.none { it in setOf(UiElement.SHOP_BUTTON, UiElement.RESURRECT_BUTTON, UiElement.TRY_AGAIN_FOR_GEMS_BUTTON) })
+    }
+
+    @Test fun `opponents above the limit are never attacked`() = runTest {
+        val g = game(cups = listOf(501, 1000, 9999, 700, 800, 900, 650))
+        val e = engine(g, real.copy(maximumSearchesPerBattle = 5))
+        drive(e, 600_000)
+        assertTrue(g.attackedCups.isEmpty())
+        assertEquals(HaltCause.SEARCH_LIMIT, e.now.cause)
+        assertEquals(5, e.stats.searched)
+    }
+
+    @Test fun `an unreadable figure is read again then skipped and never attacked`() = runTest {
+        val g = game(cups = listOf(null, 100))
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000)
+        assertEquals(listOf<Int?>(100), g.attackedCups)
+        assertEquals(1, e.stats.skipped); assertTrue(e.stats.recognitionErrors >= 3)
+    }
+
+    @Test fun `recognition that keeps failing pauses the engine`() = runTest {
+        val g = game(cups = listOf(null))
+        val e = engine(g)
+        drive(e, 600_000)
+        assertEquals(HaltCause.RECOGNITION_FAILED, e.now.cause)
+        assertTrue(g.attackedCups.isEmpty())
+    }
+
+    @Test fun `dry run never touches the screen but explains what it would do`() = runTest {
+        val g = game(cups = listOf(320))
+        val e = engine(g, real.copy(dryRunMode = true))
+        drive(e, 120_000) {
+            kotlinx.coroutines.delay(30_000)
+            g.show(ScreenKind.SEARCHING) // người dùng tự nhấn nút Trận chiến
+        }
+        assertEquals(0, g.gestures)
+        assertEquals(320, e.now.opponentCup)
+        assertTrue(logs.any { "DRY RUN" in it.message && "Tấn công" in it.message })
+    }
+
+    @Test fun `real attacks are refused until the user confirms which figure to use`() = runTest {
+        val g = game()
+        val e = engine(g, FarmSettings(dryRunMode = false))
+        drive(e, 60_000)
+        assertEquals(HaltCause.METRIC_NOT_CONFIRMED, e.now.cause); assertEquals(0, g.gestures)
+    }
+
+    @Test fun `too many defeats in a row stop the farm`() = runTest {
+        val g = game(wins = { false })
+        val e = engine(g, real.copy(maximumConsecutiveLosses = 3))
+        drive(e, 900_000)
+        assertEquals(HaltCause.TOO_MANY_LOSSES, e.now.cause)
+        assertEquals(3, e.stats.losses); assertEquals(0, e.stats.wins); assertEquals(0, e.stats.earnedPearls)
+    }
+
+    @Test fun `a fallen hero retreats instead of paying gems`() = runTest {
+        val g = game().apply { heroFallsAt = 5_000 }
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000)
+        assertTrue(UiElement.RETREAT_BUTTON in g.tapped); assertFalse(UiElement.RESURRECT_BUTTON in g.tapped)
+        assertEquals(1, e.stats.losses)
+    }
+
+    @Test fun `a battle without end is left through the free retreat`() = runTest {
+        val g = game().apply { endless = true }
+        val e = engine(g, real.copy(maximumBattles = 1, maximumBattleSeconds = 40))
+        drive(e, 300_000)
+        assertTrue(g.tapped.containsAll(listOf(UiElement.PAUSE_BUTTON, UiElement.RETREAT_BUTTON)))
+        assertEquals(1, e.stats.losses); assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
+    }
+
+    @Test fun `an attack that would cost gems pauses`() = runTest {
+        val g = game().apply { attackCost = Cost.Gems(3) }
+        val e = engine(g)
+        drive(e, 120_000)
+        assertTrue(g.attackedCups.isEmpty()); assertEquals(HaltCause.UNSAFE_BUTTON, e.now.cause); assertTrue(e.stats.blockedActions > 0)
+    }
+
+    @Test fun `an offer popup is closed and the loop goes on`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000) {
+            kotlinx.coroutines.delay(6_000)
+            g.overlayElements = listOf(g.button(UiElement.BUY_BUTTON, 600, Cost.RealMoney), g.button(UiElement.CLOSE_BUTTON, 1100))
+            g.overlay = ScreenKind.OFFER
+        }
+        assertTrue(UiElement.CLOSE_BUTTON in g.tapped); assertFalse(UiElement.BUY_BUTTON in g.tapped)
+        assertEquals(1, e.stats.battles)
+    }
+
+    @Test fun `a lost connection is retried and the loop goes on`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 400_000) {
+            kotlinx.coroutines.delay(6_000)
+            g.overlayElements = listOf(g.button(UiElement.RETRY_BUTTON, 600)); g.overlay = ScreenKind.CONNECTION_LOST
+        }
+        assertTrue(UiElement.RETRY_BUTTON in g.tapped); assertEquals(1, e.stats.battles); assertTrue(e.stats.recoveries >= 1)
+    }
+
+    @Test fun `maintenance stops with its reason`() = runTest {
+        val g = game().apply { overlay = ScreenKind.MAINTENANCE }
+        val e = engine(g)
+        drive(e, 60_000)
+        assertEquals(HaltCause.MAINTENANCE, e.now.cause); assertEquals(0, g.gestures)
+    }
+
+    @Test fun `an unknown screen pauses without random taps and can be resumed`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 1, saveDiagnosticScreenshots = true))
+        var gesturesWhenUnknown = -1
+        drive(e, 400_000) {
+            kotlinx.coroutines.delay(6_000)
+            val before = g.gestures
+            g.overlay = ScreenKind.UNKNOWN
+            kotlinx.coroutines.delay(60_000)
+            gesturesWhenUnknown = g.gestures - before
+            assertEquals(GameState.PAUSED, e.now.state); assertEquals(HaltCause.UNKNOWN_SCREEN, e.now.cause)
+            g.overlay = null
+            e.resume()
+        }
+        assertEquals(0, gesturesWhenUnknown); assertEquals(1, screenshots.size); assertEquals(1, e.stats.battles)
+    }
+
+    @Test fun `diagnostic pictures are off unless allowed`() = runTest {
+        val g = game().apply { overlay = ScreenKind.UNKNOWN }
+        val e = engine(g)
+        drive(e, 400_000)
+        assertEquals(HaltCause.UNKNOWN_SCREEN, e.now.cause); assertTrue(screenshots.isEmpty())
+    }
+
+    @Test fun `leaving the game stops every gesture`() = runTest {
+        val g = game()
+        val e = engine(g)
+        var after = -1
+        drive(e, 200_000) {
+            kotlinx.coroutines.delay(30_000)
+            g.status = g.status.copy(gameInForeground = false)
+            kotlinx.coroutines.delay(1_500)
+            val before = g.gestures
+            kotlinx.coroutines.delay(60_000)
+            after = g.gestures - before
+        }
+        assertEquals(0, after); assertEquals(HaltCause.GAME_NOT_FOREGROUND, e.now.cause); assertEquals(0, g.launches)
+    }
+
+    @Test fun `a game that closed by itself is opened again`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 400_000) {
+            kotlinx.coroutines.delay(8_000)
+            g.status = g.status.copy(gameInForeground = false, homeInForeground = true); g.show(ScreenKind.LOADING)
+        }
+        assertEquals(1, g.launches); assertEquals(1, e.stats.battles)
+    }
+
+    @Test fun `emergency stop cancels the running gesture at once`() = runTest {
+        val g = game()
+        val e = engine(g)
+        var after = -1
+        drive(e, 200_000) {
+            kotlinx.coroutines.delay(30_000)
+            e.emergencyStop()
+            val before = g.gestures
+            kotlinx.coroutines.delay(30_000)
+            after = g.gestures - before
+        }
+        assertEquals(0, after); assertTrue(g.cancels > 0); assertEquals(GameState.STOPPED, e.now.state)
+    }
+
+    @Test fun `pause keeps the statistics and resume continues`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 2))
+        drive(e, 900_000) {
+            while (e.stats.battles < 1) kotlinx.coroutines.delay(500)
+            kotlinx.coroutines.delay(3_000) // đang giữa trận thứ nhất
+            e.pause()
+            kotlinx.coroutines.delay(60_000)
+            assertEquals(GameState.PAUSED, e.now.state); assertEquals(HaltCause.USER, e.now.cause)
+            assertEquals(1, e.stats.battles); assertEquals(0, e.stats.wins)
+            e.resume()
+        }
+        assertEquals(2, e.stats.battles); assertEquals(2, e.stats.wins); assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
+    }
+
+    @Test fun `missing permission is reported before anything starts`() = runTest {
+        val g = game().apply { status = status.copy(accessibilityReady = false) }
+        val e = engine(g)
+        drive(e, 10_000)
+        assertEquals(HaltCause.ACCESSIBILITY_LOST, e.now.cause); assertEquals(0, g.gestures)
+    }
+
+    @Test fun `low battery stops`() = runTest {
+        val g = game()
+        val e = engine(g)
+        drive(e, 60_000) { kotlinx.coroutines.delay(20_000); g.status = g.status.copy(batteryPercent = 10) }
+        assertEquals(HaltCause.LOW_BATTERY, e.now.cause); assertEquals(GameState.STOPPED, e.now.state)
+    }
+
+    @Test fun `an internal failure ends in the error state instead of a crash`() = runTest {
+        val g = game()
+        val e = engine(g)
+        drive(e, 60_000) { kotlinx.coroutines.delay(10_000); g.throwOnObserve = true }
+        assertEquals(GameState.ERROR, e.now.state); assertEquals(HaltCause.INTERNAL_ERROR, e.now.cause)
+        assertTrue(e.stats.lastError!!.contains("lỗi giả lập"))
+    }
+
+    @Test fun `no gesture is sent while rewards are left to the user`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(autoCollectRewards = false, autoOpenFreeChests = false))
+        drive(e, 200_000)
+        assertFalse(UiElement.CONTINUE_BUTTON in g.tapped); assertFalse(UiElement.CHEST in g.tapped)
+        assertNull(e.now.cause.takeIf { it == HaltCause.INTERNAL_ERROR })
+    }
+}

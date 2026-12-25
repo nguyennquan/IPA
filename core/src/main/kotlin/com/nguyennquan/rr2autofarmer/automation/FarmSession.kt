@@ -1,0 +1,116 @@
+package com.nguyennquan.rr2autofarmer.automation
+
+import com.nguyennquan.rr2autofarmer.battle.BattleMonitor
+import com.nguyennquan.rr2autofarmer.battle.HeroController
+import com.nguyennquan.rr2autofarmer.battle.SpellController
+import com.nguyennquan.rr2autofarmer.battle.TroopController
+import com.nguyennquan.rr2autofarmer.navigation.OpponentScanner
+import com.nguyennquan.rr2autofarmer.recovery.Problem
+import com.nguyennquan.rr2autofarmer.recovery.RecoveryManager
+import com.nguyennquan.rr2autofarmer.reward.ChestManager
+import com.nguyennquan.rr2autofarmer.reward.ResourceTracker
+import com.nguyennquan.rr2autofarmer.settings.FarmSettings
+import com.nguyennquan.rr2autofarmer.statistics.StatisticsManager
+import com.nguyennquan.rr2autofarmer.vision.DetectedElement
+import com.nguyennquan.rr2autofarmer.vision.ScreenKind
+import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
+import com.nguyennquan.rr2autofarmer.vision.SlotState
+
+/** Bộ nhớ chung của một phiên farm. Chỉ coroutine của engine đọc/ghi. */
+internal class FarmSession(val settings: FarmSettings, val now: () -> Long, private val logger: (LogLevel, String) -> Unit) {
+    val statistics = StatisticsManager(now)
+    val scanner = OpponentScanner(settings)
+    val resources = ResourceTracker(settings.confidenceThreshold)
+    val chests = ChestManager(settings.chestOrder, seed = now())
+    val monitor = BattleMonitor(settings)
+    val troops = TroopController(settings)
+    val spells = SpellController(settings)
+    val recovery = RecoveryManager(settings)
+    var hero: HeroController? = null
+
+    lateinit var device: DeviceStatus
+    var observation: ScreenObservation? = null
+    var unknownSinceMs: Long? = null
+    var menuFrames = 0
+
+    // Đối thủ đang xét
+    var searchesForBattle = 0
+    var countedOpponent: Any? = null
+    var rereads = 0
+    var unreadableStreak = 0
+    var acceptedKey: Any? = null
+    var pendingSkip: PendingSkip? = null
+    var pendingFood: PendingFood? = null
+
+    // Trận đang đánh
+    var battleOpen = false
+    var loopOpen = false
+    var fightSlots: MutableList<Pair<SlotState, (Long) -> Unit>> = mutableListOf()
+
+    fun debug(message: String) = logger(LogLevel.DEBUG, message)
+    fun info(message: String) = logger(LogLevel.INFO, message)
+    fun warn(message: String) = logger(LogLevel.WARNING, message)
+
+    /** Đã nhấn "Kẻ thù mới" với đối thủ [key]; chỉ tính là bỏ qua khi đối thủ khác thực sự hiện ra. */
+    class PendingSkip(val key: String?, val goldCost: Int?, val atMs: Long, var sawSearching: Boolean = false)
+
+    class PendingFood(val amount: Int?)
+}
+
+/** Việc engine phải làm sau khi một handler xem xong khung hình. Handler chỉ quyết định, engine mới thực hiện. */
+internal sealed interface Step {
+    /** Chờ rồi xem lại; `null` là nhịp chụp mặc định. */
+    data class Wait(val ms: Long? = null) : Step
+
+    /** [problem] chỉ có ý nghĩa khi [to] là RECOVERY. */
+    data class Go(val to: GameState, val reason: String, val problem: Problem = Problem.SCREEN) : Step
+
+    /** Nhấn một nút đã nhận ra. [onDone] chỉ chạy khi cú nhấn thật sự được thực hiện. */
+    data class Tap(val target: DetectedElement, val next: GameState? = null, val onDone: () -> Unit = {}) : Step
+
+    data class Fight(val gesture: Gesture.Combat, val summary: String, val onDone: () -> Unit) : Step
+
+    data object Launch : Step
+
+    /** Chưa làm được, thử lại; quá số lần cho phép thì khôi phục. */
+    data class Retry(val reason: String) : Step
+
+    data class Halt(val cause: HaltCause, val message: String = cause.label, val resumable: Boolean = true) : Step
+}
+
+internal interface StateHandler {
+    /** Dữ liệu cần đọc ở khung hình này; `null` nếu bước này không cần khung hình mới. */
+    fun request(session: FarmSession, state: GameState): ObservationRequest? = ObservationRequest(state)
+
+    /** Bước này đang chờ người dùng tự thao tác, nên không tính quá hạn. */
+    fun waitsForUser(session: FarmSession): Boolean = false
+
+    fun handle(session: FarmSession, state: GameState): Step
+}
+
+/** Đi tới trạng thái ứng với màn hình đang thấy, hoặc coi là sự cố. */
+internal fun FarmSession.follow(state: GameState): Step {
+    val screen = observation?.screen ?: return Step.Wait()
+    val target = ScreenRouter.stateFor(screen)
+    return when {
+        screen == ScreenKind.UNKNOWN || screen == ScreenKind.BLACK -> waitUnknown(state)
+        target == state -> Step.Wait()
+        target != null && target in Transitions.from(state) -> Step.Go(target, "thấy màn hình ${screen.label}")
+        else -> Step.Go(GameState.RECOVERY, "màn hình ${screen.label} không thuộc bước ${state.label}")
+    }
+}
+
+/** Màn hình lạ: chờ hiệu ứng chuyển cảnh, quá lâu thì dừng. Không nhấn gì cả. */
+internal fun FarmSession.waitUnknown(state: GameState): Step {
+    val since = unknownSinceMs ?: return Step.Wait()
+    val limit = when (state) {
+        GameState.WAIT_LOADING, GameState.WAIT_SERVER_CONNECTION, GameState.WAIT_RESOURCE_DOWNLOAD, GameState.WAIT_BATTLE_LOADING -> 45_000L
+        GameState.IN_BATTLE -> 20_000L
+        else -> 12_000L
+    }
+    return when {
+        settings.dryRunMode || now() - since < limit -> Step.Wait()
+        settings.stopOnUnknownScreen -> Step.Halt(HaltCause.UNKNOWN_SCREEN)
+        else -> Step.Go(GameState.RECOVERY, "màn hình lạ quá ${limit / 1000} giây")
+    }
+}

@@ -1,0 +1,43 @@
+# Build
+.gradle/
+build/
+.kotlin/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+captures/
+
+# Máy cá nhân, khóa và bí mật
+local.properties
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env
+*.env
+google-services.json
+
+# File gốc của game và dữ liệu kiểm thử riêng tư (KHÔNG đưa lên repo công khai)
+*.xapk
+*.apkm
+*.obb
+*.ntx
+*.smodel
+*.locatext
+test-evidence/
+game-assets/
+
+# Emulator
+*.qcow2
+*.raw
+*.iso
+*.avd/
+avd/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
