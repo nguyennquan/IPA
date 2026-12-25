@@ -16,7 +16,6 @@ sealed interface RecoveryStep {
     data class Tap(val target: DetectedElement) : RecoveryStep
     data class Wait(val ms: Long, val why: String) : RecoveryStep
     data class Resume(val state: GameState, val why: String) : RecoveryStep
-    data class Relaunch(val why: String) : RecoveryStep
     data class Halt(val cause: HaltCause, val message: String, val resumable: Boolean) : RecoveryStep
 }
 
@@ -74,7 +73,8 @@ class RecoveryManager(private val settings: FarmSettings) {
             ScreenKind.OPPONENT_UNAVAILABLE, ScreenKind.NO_OPPONENT, ScreenKind.GENERIC_ERROR ->
                 press(observation, now, UiElement.OK_BUTTON, UiElement.CLOSE_BUTTON, UiElement.CANCEL_BUTTON, UiElement.BACK_BUTTON, UiElement.RETRY_BUTTON)
             ScreenKind.BLACK ->
-                if (now - screenSince < BLACK_LIMIT_MS) RecoveryStep.Wait(1_000, "màn hình đen") else RecoveryStep.Relaunch("màn hình đen quá lâu")
+                // App không đóng được ứng dụng khác, còn mở lại thì chỉ hiện đúng màn hình đen đó.
+                if (now - screenSince < BLACK_LIMIT_MS) RecoveryStep.Wait(1_000, "màn hình đen") else halt(HaltCause.BLACK_SCREEN)
             ScreenKind.UNKNOWN -> patience(observation, now)
             // Chưa biết nội dung nên chỉ dùng đúng nút đóng, và chỉ khi hộp thoại đã đứng yên.
             ScreenKind.POPUP ->

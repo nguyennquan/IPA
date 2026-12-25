@@ -42,6 +42,9 @@ internal object BattleHandler : StateHandler {
         session.battleOpen = true
         session.loopOpen = true
         session.searchesForBattle = 0
+        session.attacksWithoutBattle = 0
+        session.pendingFood?.let { session.statistics.foodSpent(it.amount) }
+        session.pendingFood = null
         session.monitor.begin(now)
         session.troops.begin()
         session.spells.begin(now)

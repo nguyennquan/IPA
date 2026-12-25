@@ -21,7 +21,7 @@ internal object OpenBattleHandler : StateHandler {
         val observation = session.observation ?: return Step.Wait()
         return when (observation.screen) {
             ScreenKind.MAIN_MENU -> observation.find(UiElement.BATTLE_BUTTON)?.let { Step.Tap(it) } ?: Step.Retry("chưa thấy nút Trận chiến")
-            ScreenKind.SEARCHING, ScreenKind.OPPONENT -> {
+            ScreenKind.OPPONENT, ScreenKind.POPUP, ScreenKind.UNKNOWN -> {
                 session.pendingSkip = null
                 Step.Go(GameState.SEARCH_OPPONENT, "đã mở màn hình đối thủ")
             }
@@ -39,11 +39,7 @@ internal object SearchHandler : StateHandler {
         val observation = session.observation ?: return Step.Wait()
         val skip = session.pendingSkip
         when (observation.screen) {
-            ScreenKind.SEARCHING -> {
-                skip?.sawSearching = true
-                return Step.Wait()
-            }
-            ScreenKind.POPUP -> {
+            ScreenKind.POPUP, ScreenKind.UNKNOWN -> {
                 skip?.sawSearching = true
                 return session.follow(state)
             }
@@ -99,6 +95,7 @@ internal object ValidateHandler : StateHandler {
             is OpponentVerdict.Accept -> {
                 session.unreadableStreak = 0
                 session.acceptedKey = session.countedOpponent
+                session.pendingFood = null
                 val note = if (session.scanner.isMetricConfirmed) "" else " (cup đối thủ, chưa xác nhận là chỉ số phòng thủ)"
                 Step.Go(GameState.START_BATTLE, "chỉ số ${verdict.value} nằm trong ${settings.minimumDefenseCup}-${settings.maximumDefenseCup}$note")
             }
@@ -128,10 +125,11 @@ internal object SkipHandler : StateHandler {
 
     override fun handle(session: FarmSession, state: GameState): Step {
         val observation = session.observation ?: return Step.Wait()
-        if (observation.screen == ScreenKind.SEARCHING || observation.screen == ScreenKind.OPPONENT && (observation.opponentKey ?: "?") != session.countedOpponent) {
-            return Step.Go(GameState.SEARCH_OPPONENT, "đối thủ đang đổi")
+        when (observation.screen) {
+            ScreenKind.OPPONENT -> if ((observation.opponentKey ?: "?") != session.countedOpponent) return Step.Go(GameState.SEARCH_OPPONENT, "đối thủ đã đổi")
+            ScreenKind.POPUP, ScreenKind.UNKNOWN -> return Step.Go(GameState.SEARCH_OPPONENT, "đối thủ đang đổi")
+            else -> return session.follow(state)
         }
-        if (observation.screen != ScreenKind.OPPONENT) return session.follow(state)
         val settings = session.settings
         if (!settings.autoSearchOpponent) return Step.Wait()
         if (session.searchesForBattle >= settings.maximumSearchesPerBattle) {
@@ -157,6 +155,8 @@ internal object SkipHandler : StateHandler {
 }
 
 internal object StartBattleHandler : StateHandler {
+    private const val MAX_ATTACKS_WITHOUT_BATTLE = 3
+
     override fun waitsForUser(session: FarmSession) = !session.settings.autoBattle
 
     override fun request(session: FarmSession, state: GameState) = ObservationRequest(state, setOf(NumberField.ATTACK_COST))
@@ -165,12 +165,9 @@ internal object StartBattleHandler : StateHandler {
         val observation = session.observation ?: return Step.Wait()
         return when (observation.screen) {
             ScreenKind.OPPONENT -> attack(session, observation)
-            ScreenKind.BATTLE_LOADING, ScreenKind.BATTLE -> {
-                session.pendingFood?.let { session.statistics.foodSpent(it.amount) }
-                session.pendingFood = null
-                session.battleOpen = false
-                session.follow(state)
-            }
+            ScreenKind.LOADING -> Step.Go(GameState.WAIT_BATTLE_LOADING, "trận đang tải")
+            ScreenKind.UNKNOWN, ScreenKind.BLACK ->
+                if (session.pendingFood != null) Step.Go(GameState.WAIT_BATTLE_LOADING, "đã nhấn Tấn công, chờ vào trận") else session.follow(state)
             else -> session.follow(state)
         }
     }
@@ -179,10 +176,16 @@ internal object StartBattleHandler : StateHandler {
         // Popup có thể đã đổi sang đối thủ khác kể từ lúc duyệt: khi đó phải đọc lại từ đầu.
         if ((observation.opponentKey ?: "?") != session.acceptedKey) return Step.Go(GameState.SEARCH_OPPONENT, "đối thủ đã đổi, phải xét lại")
         if (!session.settings.autoBattle) return Step.Wait()
+        if (session.pendingFood == null && session.attacksWithoutBattle >= MAX_ATTACKS_WITHOUT_BATTLE) {
+            session.attacksWithoutBattle = 0
+            return Step.Halt(HaltCause.BATTLE_NOT_STARTED)
+        }
         val button = observation.find(UiElement.ATTACK_BUTTON) ?: return Step.Retry("chưa thấy nút Tấn công")
         return Step.Tap(button) {
             val price = (button.cost as? Cost.Food)?.amount ?: observation.number(NumberField.ATTACK_COST)?.value
+            if (session.pendingFood == null) session.attacksWithoutBattle++
             session.pendingFood = FarmSession.PendingFood(price)
+            session.battleOpen = false
         }
     }
 }

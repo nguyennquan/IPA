@@ -6,6 +6,7 @@ import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.vision.BattleHud
 import com.nguyennquan.rr2autofarmer.vision.Cost
 import com.nguyennquan.rr2autofarmer.vision.DetectedElement
+import com.nguyennquan.rr2autofarmer.vision.Look
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.NumberReading
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
@@ -25,9 +26,18 @@ class SimulatedGame(
     private val trapAt: Int = 2,
     private val battleMs: Long = 20_000,
     private val pearlPerBattle: Int = 4,
+    /** Rương trả ngọc tím ngay tại chỗ, không hiện hộp thoại nào. */
+    private val pearlChests: Set<Int> = emptySet(),
+    private val searchMs: Long = 1_500,
+    /** Lúc đang tìm chỉ có hộp thoại với vòng xoay, không có chữ, nên bộ nhận diện không thể gọi tên màn hình này. */
+    private val searchLooksLike: ScreenKind = ScreenKind.POPUP,
+    private val battleLoadingMs: Long = 4_000,
+    private val battleLoadingLooksLike: ScreenKind = ScreenKind.LOADING,
 ) : ScreenObserver, GestureExecutor, DeviceMonitor, GameLauncher {
     var screen = ScreenKind.LOADING
         private set
+    private var searching = false
+    private var enteringBattle = false
     private var since = 0L
     private var frame = 0L
     private var opponent = -1
@@ -40,6 +50,7 @@ class SimulatedGame(
     val attackedCups = mutableListOf<Int?>()
     var gestures = 0
     var slotTaps = 0
+    var reopened = 0
     var cancels = 0
     var launches = 0
     var status = DeviceStatus(true, true, true, true, 90, false, 30f, true, false, true)
@@ -49,6 +60,9 @@ class SimulatedGame(
     var overlayElements: List<DetectedElement> = emptyList()
     var attackCost: Cost = Cost.Food(120)
     var endless = false
+
+    /** Nhấn Tấn công chỉ hiện một hộp thoại lạ thay vì vào trận. */
+    var attackRefused = false
     var heroFallsAt: Long? = null
     var throwOnObserve = false
 
@@ -61,13 +75,24 @@ class SimulatedGame(
         since = now()
     }
 
+    fun search() {
+        show(searchLooksLike)
+        searching = true
+    }
+
     private fun advance() {
         val t = now() - since
+        if (searching) {
+            if (t > searchMs) { searching = false; opponent++; show(ScreenKind.OPPONENT) }
+            return
+        }
+        if (enteringBattle) {
+            if (t > battleLoadingMs) { enteringBattle = false; show(ScreenKind.BATTLE) }
+            return
+        }
         when (screen) {
             ScreenKind.LOADING -> if (t > 3_000) show(ScreenKind.CONNECTING)
             ScreenKind.CONNECTING -> if (t > 2_000) show(ScreenKind.MAIN_MENU)
-            ScreenKind.SEARCHING -> if (t > 1_500) { opponent++; show(ScreenKind.OPPONENT) }
-            ScreenKind.BATTLE_LOADING -> if (t > 4_000) show(ScreenKind.BATTLE)
             ScreenKind.BATTLE -> when {
                 heroFallsAt?.let { t > it } == true -> { heroFallsAt = null; show(ScreenKind.REVIVE) }
                 !endless && t > battleMs -> finish(wins(fights))
@@ -82,11 +107,13 @@ class SimulatedGame(
         show(if (won) ScreenKind.RESULT_VICTORY else ScreenKind.RESULT_DEFEAT)
     }
 
-    private fun chestAt(i: Int) = DetectedElement(if (i in opened) UiElement.OPENED_CHEST else UiElement.CHEST, RectPx(200 + 200 * i, 200, 300 + 200 * i, 300), 0.95f)
+    private fun chestAt(i: Int) =
+        DetectedElement(UiElement.CHEST, RectPx(200 + 200 * i, 200, 300 + 200 * i, 300), 0.95f, look = Look(List(64) { if (i in opened) 150 else 90 }))
 
     private fun elements(): List<DetectedElement> = when (overlay ?: screen) {
         overlay -> overlayElements
         ScreenKind.MAIN_MENU -> listOf(button(UiElement.BATTLE_BUTTON, 1100), button(UiElement.SHOP_BUTTON, 100))
+        ScreenKind.POPUP -> listOf(button(UiElement.CLOSE_BUTTON, 1150))
         ScreenKind.OPPONENT -> listOf(button(UiElement.ATTACK_BUTTON, 900, attackCost), button(UiElement.NEXT_OPPONENT_BUTTON, 500, Cost.Gold(75)), button(UiElement.CLOSE_BUTTON, 1150))
         ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT, ScreenKind.REWARD -> listOf(button(UiElement.CONTINUE_BUTTON, 600))
         ScreenKind.CHAMBER_OF_FORTUNE -> (0 until chests).map(::chestAt)
@@ -126,16 +153,26 @@ class SimulatedGame(
         return true
     }
 
+    private fun openChest(index: Int) {
+        if (!opened.add(index)) { reopened++; return }
+        openedNow++
+        when {
+            openedNow >= trapAt -> show(ScreenKind.CHAMBER_TRAP)
+            index in pearlChests -> pearls += 3
+            else -> show(ScreenKind.ITEM_FOUND)
+        }
+    }
+
     private fun press(e: DetectedElement) {
         tapped += e.element
         if (overlay != null) { overlay = null; return }
         when (e.element) {
-            UiElement.BATTLE_BUTTON, UiElement.NEXT_OPPONENT_BUTTON -> show(ScreenKind.SEARCHING)
-            UiElement.ATTACK_BUTTON -> { attackedCups += currentCup; openedNow = 0; opened.clear(); show(ScreenKind.BATTLE_LOADING) }
+            UiElement.BATTLE_BUTTON, UiElement.NEXT_OPPONENT_BUTTON -> search()
+            UiElement.ATTACK_BUTTON -> if (attackRefused) { overlay = ScreenKind.POPUP; overlayElements = listOf(button(UiElement.CLOSE_BUTTON, 1150)) } else { attackedCups += currentCup; openedNow = 0; opened.clear(); show(battleLoadingLooksLike); enteringBattle = true }
             UiElement.CONTINUE_BUTTON -> show(if (screen == ScreenKind.RESULT_VICTORY && chests > 0) ScreenKind.CHAMBER_OF_FORTUNE else ScreenKind.MAIN_MENU)
-            UiElement.CHEST -> { opened += (e.bounds.left - 200) / 200; openedNow++; show(if (openedNow >= trapAt) ScreenKind.CHAMBER_TRAP else ScreenKind.ITEM_FOUND) }
+            UiElement.CHEST -> openChest((e.bounds.left - 200) / 200)
             UiElement.KEEP_BUTTON, UiElement.SELL_BUTTON -> show(ScreenKind.CHAMBER_OF_FORTUNE)
-            UiElement.GIVE_UP_BUTTON, UiElement.CLOSE_BUTTON -> show(ScreenKind.MAIN_MENU)
+            UiElement.GIVE_UP_BUTTON, UiElement.CLOSE_BUTTON -> { searching = false; show(ScreenKind.MAIN_MENU) }
             UiElement.PAUSE_BUTTON -> show(ScreenKind.BATTLE_PAUSED)
             UiElement.RESUME_BUTTON -> show(ScreenKind.BATTLE)
             UiElement.RETREAT_BUTTON -> finish(false)

@@ -39,6 +39,7 @@ class AutomationEngineIntegrationTest {
         engine.stop()
         advanceTimeBy(5_000)
         assertTrue("engine phải tự thoát sau khi dừng", job.isCompleted)
+        for (text in logs.map { it.message } + engine.now.message) assertFalse("mã nội bộ lọt ra ngoài: $text", INTERNAL_NAME.containsMatchIn(text))
     }
 
     private val AutomationEngine.now get() = snapshot.value
@@ -56,6 +57,22 @@ class AutomationEngineIntegrationTest {
         assertEquals(2, e.stats.chestsOpened); assertEquals(1, e.stats.loops)
         assertEquals(4, e.stats.earnedPearls)
         assertTrue(g.slotTaps > 0)
+        assertEquals("vòng lặp êm thì không có lần khôi phục nào", 0, e.stats.recoveries)
+    }
+
+    @Test fun `a slow search and a slow battle start are waited for without touching anything`() = runTest {
+        for ((searching, loading) in listOf(ScreenKind.POPUP to ScreenKind.LOADING, ScreenKind.UNKNOWN to ScreenKind.UNKNOWN, ScreenKind.POPUP to ScreenKind.BLACK)) {
+            val g = SimulatedGame(
+                { testScheduler.currentTime }, cups = listOf(900, 320),
+                searchMs = 15_000, searchLooksLike = searching, battleLoadingMs = 30_000, battleLoadingLooksLike = loading,
+            )
+            val e = engine(g, real.copy(maximumBattles = 1))
+            drive(e, 400_000)
+            val what = "tìm: $searching, vào trận: $loading"
+            assertEquals(what, HaltCause.BATTLE_LIMIT, e.now.cause); assertEquals(what, listOf<Int?>(320), g.attackedCups)
+            assertEquals(what, 0, e.stats.recoveries); assertFalse(what, UiElement.CLOSE_BUTTON in g.tapped)
+            assertEquals(what, 1, g.tapped.count { it == UiElement.BATTLE_BUTTON }); assertEquals(what, 120L, e.stats.foodSpent)
+        }
     }
 
     @Test fun `many loops run without any user action`() = runTest {
@@ -66,6 +83,14 @@ class AutomationEngineIntegrationTest {
         assertEquals(10, e.stats.battles); assertEquals(10, e.stats.wins); assertEquals(10, e.stats.loops)
         assertTrue(g.attackedCups.toString(), g.attackedCups.all { it != null && it in 0..500 })
         assertTrue(g.tapped.none { it in setOf(UiElement.SHOP_BUTTON, UiElement.RESURRECT_BUTTON, UiElement.TRY_AGAIN_FOR_GEMS_BUTTON) })
+    }
+
+    @Test fun `a chest that pays out on the spot is opened once and the next one follows`() = runTest {
+        val g = SimulatedGame({ testScheduler.currentTime }, chests = 4, trapAt = 4, pearlChests = setOf(0, 1, 2))
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000)
+        assertEquals("chạm lại rương đã mở", 0, g.reopened)
+        assertEquals(4, e.stats.chestsOpened); assertEquals(4 + 3 * 3, e.stats.earnedPearls)
     }
 
     @Test fun `opponents above the limit are never attacked`() = runTest {
@@ -98,7 +123,7 @@ class AutomationEngineIntegrationTest {
         val e = engine(g, real.copy(dryRunMode = true))
         drive(e, 120_000) {
             kotlinx.coroutines.delay(30_000)
-            g.show(ScreenKind.SEARCHING) // người dùng tự nhấn nút Trận chiến
+            g.search() // người dùng tự nhấn nút Trận chiến
         }
         assertEquals(0, g.gestures)
         assertEquals(320, e.now.opponentCup)
@@ -141,6 +166,17 @@ class AutomationEngineIntegrationTest {
         val e = engine(g)
         drive(e, 120_000)
         assertTrue(g.attackedCups.isEmpty()); assertEquals(HaltCause.UNSAFE_BUTTON, e.now.cause); assertTrue(e.stats.blockedActions > 0)
+    }
+
+    @Test fun `an attack that never starts a battle pauses after a few tries`() = runTest {
+        val g = game().apply { attackRefused = true }
+        val e = engine(g)
+        drive(e, 900_000) {
+            kotlinx.coroutines.delay(600_000)
+            assertEquals(GameState.PAUSED, e.now.state)
+        }
+        assertEquals(e.now.message, HaltCause.BATTLE_NOT_STARTED, e.now.cause)
+        assertEquals(3, g.tapped.count { it == UiElement.ATTACK_BUTTON }); assertEquals(0L, e.stats.foodSpent)
     }
 
     @Test fun `an offer popup is closed and the loop goes on`() = runTest {
@@ -245,6 +281,20 @@ class AutomationEngineIntegrationTest {
             g.status = g.status.copy(gameInForeground = false, homeInForeground = true); g.show(ScreenKind.LOADING)
         }
         assertEquals(1, g.launches); assertEquals(1, e.stats.battles)
+    }
+
+    @Test fun `a game that stays black pauses with its own reason and nothing is pressed`() = runTest {
+        for (stopOnUnknown in listOf(true, false)) {
+            val g = game().apply { overlay = ScreenKind.BLACK }
+            val e = engine(g, real.copy(stopOnUnknownScreen = stopOnUnknown))
+            var state: GameState? = null
+            drive(e, 200_000) {
+                kotlinx.coroutines.delay(190_000)
+                state = e.now.state
+            }
+            assertEquals(GameState.PAUSED, state); assertEquals(HaltCause.BLACK_SCREEN, e.now.cause)
+            assertEquals(0, g.gestures)
+        }
     }
 
     @Test fun `going home gives the user time to stop before the game is opened again`() = runTest {
@@ -352,5 +402,10 @@ class AutomationEngineIntegrationTest {
         drive(e, 200_000)
         assertFalse(UiElement.CONTINUE_BUTTON in g.tapped); assertFalse(UiElement.CHEST in g.tapped)
         assertNull(e.now.cause.takeIf { it == HaltCause.INTERNAL_ERROR })
+    }
+
+    private companion object {
+        /** Tên hằng số như RECOVERY_FAILED: người dùng không bao giờ được thấy trong thông báo hay nhật ký. */
+        val INTERNAL_NAME = Regex("\\b[A-Z]{3,}_[A-Z_]+\\b")
     }
 }

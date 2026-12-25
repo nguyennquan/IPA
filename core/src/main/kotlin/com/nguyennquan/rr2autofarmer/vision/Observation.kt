@@ -11,8 +11,8 @@ enum class ScreenKind {
     /** Hộp thoại chưa rõ nội dung nhưng thấy nút đóng (X) của game. */
     POPUP,
     LOADING, CONNECTING, DOWNLOADING, LOGIN, CONSENT,
-    MAIN_MENU, SEARCHING, OPPONENT,
-    BATTLE_LOADING, BATTLE, BATTLE_PAUSED, REVIVE,
+    MAIN_MENU, OPPONENT,
+    BATTLE, BATTLE_PAUSED, REVIVE,
     RESULT_VICTORY, RESULT_DEFEAT, REWARD,
     CHAMBER_OF_FORTUNE, CHAMBER_TRAP, ITEM_FOUND,
     LEVEL_UP, OFFER, SHOP,
@@ -24,7 +24,7 @@ enum class ScreenKind {
 enum class UiElement {
     BATTLE_BUTTON, ATTACK_BUTTON, NEXT_OPPONENT_BUTTON,
     CONTINUE_BUTTON, TAP_TO_CONTINUE, COLLECT_BUTTON, CLAIM_BUTTON, OPEN_BUTTON,
-    CHEST, OPENED_CHEST, GIVE_UP_BUTTON,
+    CHEST, GIVE_UP_BUTTON,
     KEEP_BUTTON, SELL_BUTTON, MELT_BUTTON,
     RETREAT_BUTTON, RESUME_BUTTON, PAUSE_BUTTON,
     CLOSE_BUTTON, BACK_BUTTON, OK_BUTTON, NO_BUTTON, CANCEL_BUTTON, RETRY_BUTTON,
@@ -44,12 +44,19 @@ sealed interface Cost {
     data object Unknown : Cost
 }
 
+/** Hình dạng thô của một vùng ảnh: vài điểm sáng tối đủ để biết vùng đó đã đổi hình hay chưa. */
+data class Look(private val levels: List<Int>) {
+    /** 0 là giống hệt, 1 là khác hoàn toàn. */
+    fun distanceTo(other: Look): Float = if (levels.isEmpty() || levels.size != other.levels.size) 0f else levels.indices.sumOf { kotlin.math.abs(levels[it] - other.levels[it]) } / (255f * levels.size)
+}
+
 data class DetectedElement(
     val element: UiElement,
     val bounds: RectPx,
     val confidence: Float,
     val cost: Cost = Cost.None,
     val enabled: Boolean = true,
+    val look: Look? = null,
 ) {
     val center: PointPx get() = bounds.center
 }

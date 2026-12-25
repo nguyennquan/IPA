@@ -4,6 +4,7 @@ import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.settings.ChestOrder
 import com.nguyennquan.rr2autofarmer.vision.Cost
 import com.nguyennquan.rr2autofarmer.vision.DetectedElement
+import com.nguyennquan.rr2autofarmer.vision.Look
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.UiElement
@@ -23,14 +24,19 @@ sealed interface ChestChoice {
     data object UnknownCost : ChestChoice
 }
 
-/** Chọn rương trong một lần vào Phòng may mắn. Chỉ mở rương miễn phí, mỗi rương một lần. */
+/**
+ * Chọn rương trong một lần vào Phòng may mắn. Chỉ mở rương miễn phí, mỗi rương một lần.
+ *
+ * Rương được coi là đã mở khi game hiện vật phẩm hoặc bẫy, hoặc khi chính nó đổi hình sau cú chạm.
+ */
 class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
-    private class Known(val center: PointPx, val reachX: Float, val reachY: Float, var taps: Int = 0, var opened: Boolean = false)
+    private class Known(val center: PointPx, val reachX: Float, val reachY: Float, val closedLook: Look?, var taps: Int = 0, var opened: Boolean = false)
 
     private val random = Random(seed)
     private val known = ArrayList<Known>()
     private var pending: Known? = null
     private var pendingSince = 0L
+    private var changedSince: Long? = null
 
     val openedCount: Int get() = known.count { it.opened }
 
@@ -41,14 +47,18 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
 
     fun next(observation: ScreenObservation, now: Long): ChestChoice {
         if (observation.number(NumberField.FREE_OPENS)?.value == 0) return ChestChoice.Done
-        if (pending != null) {
-            if (now - pendingSince < RESPONSE_MS) return ChestChoice.Wait
-            pending = null
+        pending?.let { chest ->
+            if (hasChanged(chest, observation)) {
+                val since = changedSince ?: now.also { changedSince = it }
+                if (now - since < REVEAL_MS) return ChestChoice.Wait
+                onOpened()
+            } else {
+                if (now - pendingSince < RESPONSE_MS) return ChestChoice.Wait
+                pending = null
+            }
         }
-        val drawnOpen = observation.elements.filter { it.element == UiElement.OPENED_CHEST }
         val closed = observation.elements.filter { chest ->
-            chest.element == UiElement.CHEST && drawnOpen.none { it.bounds.intersects(chest.bounds) } &&
-                recall(chest).let { it == null || !it.opened && it.taps < MAX_TAPS }
+            chest.element == UiElement.CHEST && recall(chest).let { it == null || !it.opened && it.taps < MAX_TAPS }
         }
         val free = closed.filter { it.cost == Cost.None || it.cost == Cost.Free }
         return when {
@@ -59,16 +69,23 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
     }
 
     fun onTapped(chest: DetectedElement, now: Long) {
-        val entry = recall(chest) ?: Known(chest.center, chest.bounds.width / 2f, chest.bounds.height / 2f).also { known += it }
+        val entry = recall(chest) ?: Known(chest.center, chest.bounds.width / 2f, chest.bounds.height / 2f, chest.look).also { known += it }
         entry.taps++
         pending = entry
         pendingSince = now
+        changedSince = null
     }
 
     /** Game đã phản hồi cú nhấn gần nhất (hiện vật phẩm, phần thưởng hoặc bẫy). */
     fun onOpened() {
         pending?.opened = true
         pending = null
+    }
+
+    private fun hasChanged(chest: Known, observation: ScreenObservation): Boolean {
+        val before = chest.closedLook ?: return false
+        val after = observation.elements.firstOrNull { it.element == UiElement.CHEST && recall(it) === chest }?.look ?: return false
+        return before.distanceTo(after) >= LOOK_CHANGED
     }
 
     private fun recall(chest: DetectedElement): Known? =
@@ -83,6 +100,12 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
 
     private companion object {
         const val RESPONSE_MS = 6_000L
+
+        /** Hộp thoại vật phẩm có thể hiện sau khi nắp rương bật ra, nên chờ chừng này rồi mới chạm rương kế tiếp. */
+        const val REVEAL_MS = 1_500L
+
+        /** Ánh lấp lánh chỉ làm đổi vài phần trăm; nắp rương mở ra thì đổi nhiều hơn hẳn. */
+        const val LOOK_CHANGED = 0.08f
         const val MAX_TAPS = 2
     }
 }

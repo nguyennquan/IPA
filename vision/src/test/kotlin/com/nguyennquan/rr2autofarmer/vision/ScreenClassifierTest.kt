@@ -101,6 +101,11 @@ class ScreenClassifierTest {
         assertEquals(ScreenKind.CONSENT, screen("I have read and agree with the Terms").screen)
     }
 
+    @Test fun `a lost sign-in is recognised but sign-in labels elsewhere are not`() {
+        for (text in listOf("DON'T SIGN IN", "KHÔNG ĐĂNG NHẬP", "Session expired. Please log back into", "Phiên đăng nhập đã hết hạn.")) assertEquals(text, ScreenKind.LOGIN, screen(text).screen)
+        assertEquals(ScreenKind.MAIN_MENU, screen("Event Login", "Sign in", icons = listOf(battleIcon)).screen)
+    }
+
     @Test fun `reconnecting during a battle is still the battle`() {
         assertEquals(ScreenKind.BATTLE, screen("Please wait. Reconnecting...", icons = listOf(pauseIcon)).screen)
     }

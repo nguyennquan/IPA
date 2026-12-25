@@ -29,9 +29,13 @@ internal object StartupHandler : StateHandler {
     }
 }
 
-/** WAIT_LOADING, WAIT_SERVER_CONNECTION, WAIT_RESOURCE_DOWNLOAD: chờ và đi theo màn hình thấy được. */
+/** WAIT_LOADING, WAIT_SERVER_CONNECTION, WAIT_RESOURCE_DOWNLOAD, WAIT_BATTLE_LOADING: chờ và đi theo màn hình thấy được. */
 internal object LoadingHandler : StateHandler {
-    override fun handle(session: FarmSession, state: GameState): Step = session.follow(state)
+    override fun handle(session: FarmSession, state: GameState): Step {
+        // Màn hình tải của trận trông như màn hình tải lúc mở game; chỉ trạng thái cho biết đang tải cái gì.
+        val battleIsLoading = state == GameState.WAIT_BATTLE_LOADING && session.observation?.screen == ScreenKind.LOADING
+        return if (battleIsLoading) Step.Wait() else session.follow(state)
+    }
 }
 
 internal object MainMenuHandler : StateHandler {

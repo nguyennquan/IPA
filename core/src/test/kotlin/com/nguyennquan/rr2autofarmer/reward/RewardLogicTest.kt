@@ -5,6 +5,7 @@ import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.settings.ChestOrder
 import com.nguyennquan.rr2autofarmer.vision.Cost
 import com.nguyennquan.rr2autofarmer.vision.DetectedElement
+import com.nguyennquan.rr2autofarmer.vision.Look
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.NumberReading
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
@@ -16,8 +17,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RewardLogicTest {
-    private fun chest(x: Int, cost: Cost = Cost.None, element: UiElement = UiElement.CHEST) =
-        DetectedElement(element, RectPx(x, 300, x + 100, 400), 0.95f, cost)
+    private fun chest(x: Int, cost: Cost = Cost.None, brightness: Int = CLOSED) =
+        DetectedElement(UiElement.CHEST, RectPx(x, 300, x + 100, 400), 0.95f, cost, look = Look(List(64) { brightness }))
 
     private fun chamber(vararg chests: DetectedElement, freeOpens: Int? = null) = ScreenObservation(
         1, 0, FrameSize(1280, 720), ScreenKind.CHAMBER_OF_FORTUNE, 1f, chests.toList(),
@@ -45,8 +46,28 @@ class RewardLogicTest {
         assertEquals(2, m.openedCount)
     }
 
-    @Test fun `a chest drawn as opened is skipped`() =
-        assertEquals(500, manager().pick(chamber(chest(100, element = UiElement.OPENED_CHEST), chest(100), chest(500))))
+    @Test fun `a chest that changed its look after the tap is open and the next one is chosen`() {
+        val m = manager(); val after = chamber(chest(100, brightness = OPEN), chest(500))
+        m.onTapped(chest(100), 0)
+        assertEquals("vật phẩm có thể sắp hiện ra nên chưa chạm vội", ChestChoice.Wait, m.next(after, 1_000))
+        assertEquals(500, m.pick(after, 3_000))
+        assertEquals(1, m.openedCount)
+    }
+
+    @Test fun `the last chest is not tapped again after it opened on the spot`() {
+        val m = manager(); val after = chamber(chest(100, brightness = OPEN))
+        m.onTapped(chest(100), 0)
+        m.next(after, 1_000)
+        assertEquals(listOf(ChestChoice.Done, ChestChoice.Done), listOf(m.next(after, 3_000), m.next(after, 60_000)))
+        assertEquals(1, m.openedCount)
+    }
+
+    @Test fun `a slight shimmer is not an opening`() {
+        val m = manager(); val shimmer = chamber(chest(100, brightness = CLOSED + 8))
+        m.onTapped(chest(100), 0)
+        assertEquals(ChestChoice.Wait, m.next(shimmer, 1_000)); assertEquals(ChestChoice.Wait, m.next(shimmer, 5_000))
+        assertEquals(0, m.openedCount)
+    }
 
     @Test fun `paid chests are never opened`() =
         assertEquals(ChestChoice.Done, manager().next(chamber(chest(100, Cost.Gems(10)), chest(500, Cost.Gold(10))), 0))
@@ -111,5 +132,10 @@ class RewardLogicTest {
     @Test fun `unknown resources stay unknown`() {
         val t = ResourceTracker(0.8f)
         assertNull(t.current(NumberField.GOLD)); assertEquals(0, t.earnedPearls)
+    }
+
+    private companion object {
+        const val CLOSED = 90
+        const val OPEN = 150
     }
 }

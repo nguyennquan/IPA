@@ -114,8 +114,15 @@ class ImageRecognitionEngine(
         val matched = templates.filter { it.first == CalibrationRegion.CHEST }.map { it.second.bounds }.filter { m -> drawn.none { it.intersects(m) } }
         return (drawn + matched).filterNot { scene.frame.covers(it) }.map { area ->
             val cost = prices.within(scene, area).cost
-            DetectedElement(UiElement.CHEST, area, CHEST_CONFIDENCE, if (cost == Cost.None) Cost.Free else cost)
+            DetectedElement(UiElement.CHEST, area, CHEST_CONFIDENCE, if (cost == Cost.None) Cost.Free else cost, look = look(scene.frame, area))
         }
+    }
+
+    private fun look(frame: Frame, area: RectPx): Look = matScope {
+        val small = mat()
+        Imgproc.resize(own(frame.rgb.submat(area.insideOf(frame.rgb).toCv())), small, Size(LOOK_SIDE, LOOK_SIDE), 0.0, 0.0, Imgproc.INTER_AREA)
+        val bytes = ByteArray((small.total() * small.elemSize()).toInt()).also { small.get(0, 0, it) }
+        Look(bytes.map { it.toInt() and 0xFF })
     }
 
     private fun isBlack(frame: Frame): Boolean = matScope {
@@ -136,6 +143,7 @@ class ImageRecognitionEngine(
 
         // Vị trí rương do người dùng vẽ và màn hình đã được tiêu đề xác nhận.
         const val CHEST_CONFIDENCE = 0.9f
+        const val LOOK_SIDE = 8.0
 
         val MAY_HAVE_PRICE = setOf(
             UiElement.ATTACK_BUTTON, UiElement.NEXT_OPPONENT_BUTTON, UiElement.CONTINUE_BUTTON, UiElement.COLLECT_BUTTON, UiElement.CLAIM_BUTTON,

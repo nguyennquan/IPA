@@ -30,6 +30,7 @@ object ScreenClassifier {
         Rule(ScreenKind.UPDATE_REQUIRED, anyOf = setOf(UPDATE_AVAILABLE)),
         Rule(ScreenKind.MAINTENANCE, anyOf = setOf(GameText.MAINTENANCE), noneOf = setOf(SHOP_MAINTENANCE)),
         Rule(ScreenKind.CONSENT, anyOf = setOf(TERMS, DOWNLOAD_REQUIRED, ENTER_NAME)),
+        Rule(ScreenKind.LOGIN, anyOf = setOf(SIGN_IN_CHOICE, SESSION_EXPIRED)),
 
         Rule(ScreenKind.REVIVE, allOf = setOf(RESURRECT, RETREAT)),
         Rule(ScreenKind.BATTLE_PAUSED, anyOf = setOf(GameText.BATTLE_PAUSED)),

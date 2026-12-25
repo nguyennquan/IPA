@@ -39,7 +39,10 @@ internal class FarmSession(val settings: FarmSettings, val now: () -> Long, priv
     var rereads = 0
     var unreadableStreak = 0
     var acceptedKey: Any? = null
+    var attacksWithoutBattle = 0
     var pendingSkip: PendingSkip? = null
+
+    /** Đã nhấn Tấn công nhưng chưa thấy trận; lương thực chỉ được tính khi trận thật sự mở. */
     var pendingFood: PendingFood? = null
 
     // Trận đang đánh
@@ -101,10 +104,13 @@ internal fun FarmSession.follow(state: GameState): Step {
     }
 }
 
-/** Hộp thoại chưa rõ nội dung: có thể đang vẽ dở (nhất là lúc tìm đối thủ), chờ rồi mới coi là sự cố. */
+/** Lúc tìm đối thủ, game chỉ hiện hộp thoại với vòng xoay, không có chữ, nên phải kiên nhẫn với màn hình chưa rõ. */
+private const val SEARCH_PATIENCE_MS = 45_000L
+
+/** Hộp thoại chưa rõ nội dung: có thể đang vẽ dở, chờ rồi mới coi là sự cố. */
 private fun FarmSession.waitPopup(state: GameState): Step {
     val since = unknownSinceMs ?: return Step.Wait()
-    val limit = if (state == GameState.SEARCH_OPPONENT) 20_000L else 4_000L
+    val limit = if (state == GameState.SEARCH_OPPONENT) SEARCH_PATIENCE_MS else 4_000L
     return if (now() - since < limit) Step.Wait() else Step.Go(GameState.RECOVERY, "hộp thoại lạ quá ${limit / 1000} giây")
 }
 
@@ -113,11 +119,13 @@ internal fun FarmSession.waitUnknown(state: GameState): Step {
     val since = unknownSinceMs ?: return Step.Wait()
     val limit = when (state) {
         GameState.WAIT_LOADING, GameState.WAIT_SERVER_CONNECTION, GameState.WAIT_RESOURCE_DOWNLOAD, GameState.WAIT_BATTLE_LOADING -> 45_000L
+        GameState.SEARCH_OPPONENT -> SEARCH_PATIENCE_MS
         GameState.IN_BATTLE -> 20_000L
         else -> 12_000L
     }
     return when {
         settings.dryRunMode || now() - since < limit -> Step.Wait()
+        observation?.screen == ScreenKind.BLACK -> Step.Halt(HaltCause.BLACK_SCREEN)
         settings.stopOnUnknownScreen -> Step.Halt(HaltCause.UNKNOWN_SCREEN)
         else -> Step.Go(GameState.RECOVERY, "màn hình lạ quá ${limit / 1000} giây")
     }

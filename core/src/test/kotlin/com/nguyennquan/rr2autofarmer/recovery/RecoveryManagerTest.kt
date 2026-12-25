@@ -27,7 +27,7 @@ class RecoveryManagerTest {
     @Test fun `a known screen resumes the matching state`() {
         val expected = mapOf(
             ScreenKind.MAIN_MENU to GameState.MAIN_MENU, ScreenKind.OPPONENT to GameState.READ_OPPONENT_STATS,
-            ScreenKind.SEARCHING to GameState.SEARCH_OPPONENT, ScreenKind.BATTLE to GameState.IN_BATTLE,
+            ScreenKind.BATTLE to GameState.IN_BATTLE,
             ScreenKind.RESULT_VICTORY to GameState.BATTLE_FINISHED, ScreenKind.CHAMBER_OF_FORTUNE to GameState.OPEN_CHEST,
             ScreenKind.ITEM_FOUND to GameState.COLLECT_ITEMS, ScreenKind.LOADING to GameState.WAIT_LOADING,
         )
@@ -98,10 +98,10 @@ class RecoveryManagerTest {
         assertEquals(HaltCause.UNKNOWN_SCREEN, (recovery.plan(unknown, true, 60_000) as RecoveryStep.Halt).cause)
     }
 
-    @Test fun `a black screen brings the game back before giving up`() {
+    @Test fun `a black screen is given time and then handed to the user`() {
         val black = see(ScreenKind.BLACK)
         assertTrue(recovery.plan(black, true, 5_000) is RecoveryStep.Wait)
-        assertTrue(recovery.plan(black, true, 40_000) is RecoveryStep.Relaunch)
+        assertEquals(HaltCause.BLACK_SCREEN, (recovery.plan(black, true, 40_000) as RecoveryStep.Halt).cause)
     }
 
     @Test fun `relaunching is limited`() {

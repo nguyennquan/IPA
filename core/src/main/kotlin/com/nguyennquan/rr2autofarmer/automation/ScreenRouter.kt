@@ -9,9 +9,7 @@ object ScreenRouter {
         ScreenKind.CONNECTING -> GameState.WAIT_SERVER_CONNECTION
         ScreenKind.DOWNLOADING -> GameState.WAIT_RESOURCE_DOWNLOAD
         ScreenKind.MAIN_MENU -> GameState.MAIN_MENU
-        ScreenKind.SEARCHING -> GameState.SEARCH_OPPONENT
         ScreenKind.OPPONENT -> GameState.READ_OPPONENT_STATS
-        ScreenKind.BATTLE_LOADING -> GameState.WAIT_BATTLE_LOADING
         ScreenKind.BATTLE -> GameState.IN_BATTLE
         ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT -> GameState.BATTLE_FINISHED
         ScreenKind.REWARD -> GameState.CLAIM_REWARD

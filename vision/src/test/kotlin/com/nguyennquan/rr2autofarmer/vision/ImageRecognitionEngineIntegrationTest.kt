@@ -21,7 +21,9 @@ import org.junit.Test
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Point
 import org.opencv.core.Scalar
+import org.opencv.imgproc.Imgproc
 
 /**
  * Pipeline chạy trên màn hình TỰ VẼ: icon tự vẽ, chữ OCR do test cung cấp. Dùng để kiểm tra logic ghép nối,
@@ -219,6 +221,18 @@ class ImageRecognitionEngineIntegrationTest {
         Pictures.paste(m, art.getValue(IconId.GEM), 600, 420, 0.8); lines = lines + line("10", 650, 424)
         val costs = engine(calibrated).see(m, GameState.OPEN_CHEST).elements.filter { it.element == UiElement.CHEST }.map { it.cost }
         assertEquals(1, costs.count { it is Cost.Gems }); assertEquals(2, costs.count { it == Cost.Free })
+    }
+
+    @Test fun `a chest changes its look when it opens and not because of image noise`() {
+        fun chests(shade: Double) = scene().also { Imgproc.rectangle(it, Point(200.0, 300.0), Point(360.0, 460.0), Scalar(shade, shade * 0.6, shade * 0.3), -1) }
+        lines = listOf(line("Chamber of Fortune", 500, 40))
+        fun looks(m: Mat) = engine(calibrated).see(m, GameState.OPEN_CHEST).elements.filter { it.element == UiElement.CHEST }.map { it.look!! }
+        val closed = looks(chests(160.0))
+        val flicker = looks(chests(160.0).also { Core.add(it, Scalar.all(6.0), it) })
+        val open = looks(chests(70.0))
+        assertTrue("nhiễu: ${closed[0].distanceTo(flicker[0])}", closed[0].distanceTo(flicker[0]) < 0.04f)
+        assertTrue("mở rương: ${closed[0].distanceTo(open[0])}", closed[0].distanceTo(open[0]) > 0.12f)
+        assertEquals("rương bên cạnh không đổi", 0f, closed[1].distanceTo(open[1]), 0.01f)
     }
 
     @Test fun `recognition does not leak native memory`() {

@@ -68,6 +68,8 @@ enum class GameText(vararg val variants: String, val sentence: Boolean = false) 
     TERMS("have read and agree with", "đã đọc và đồng ý với", sentence = true),
     DOWNLOAD_REQUIRED("Download Required", "Cần tải xuống"),
     ENTER_NAME("Crown me!", "Hãy trao vương miện cho tôi!"),
+    SIGN_IN_CHOICE("DON'T SIGN IN", "KHÔNG ĐĂNG NHẬP"),
+    SESSION_EXPIRED("Session expired", "Phiên đăng nhập đã hết hạn", sentence = true),
 
     // Mua bán và quảng cáo
     NOT_ENOUGH_FOOD("Not enough Food?", "Không đủ Lương thực?"),

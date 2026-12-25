@@ -120,7 +120,7 @@ fun MainActions(ui: SessionUi, permissions: PermissionState, run: (FarmCommand) 
 private fun Figures(s: SessionStats, now: Long) {
     Section("Phiên này")
     if (s.startedAtMs == null) return Hint("Số liệu xuất hiện ở đây khi phiên đầu tiên bắt đầu.", Modifier.padding(top = 8.dp))
-    val n = DisplayText::number
+    val n: (Int?) -> String = DisplayText::number
     Ledger(
         listOfNotNull(
             "Thời gian chạy" to DisplayText.duration(s.runtimeMs(now)),
@@ -143,5 +143,3 @@ private fun Figures(s: SessionStats, now: Long) {
         Modifier.padding(top = 4.dp),
     )
 }
-
-private operator fun ((Int?) -> String).invoke(value: Int): String = this(value as Int?)

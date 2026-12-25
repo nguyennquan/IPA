@@ -62,7 +62,7 @@ object Transitions {
      */
     private val visible = setOf(
         GameState.WAIT_LOADING, GameState.WAIT_SERVER_CONNECTION, GameState.WAIT_RESOURCE_DOWNLOAD, GameState.MAIN_MENU,
-        GameState.SEARCH_OPPONENT, GameState.READ_OPPONENT_STATS, GameState.WAIT_BATTLE_LOADING, GameState.IN_BATTLE,
+        GameState.SEARCH_OPPONENT, GameState.READ_OPPONENT_STATS, GameState.IN_BATTLE,
         GameState.BATTLE_FINISHED, GameState.CLAIM_REWARD, GameState.OPEN_CHEST, GameState.COLLECT_ITEMS,
     )
 
@@ -81,7 +81,7 @@ object Transitions {
             GameState.VALIDATE_OPPONENT -> setOf(GameState.START_BATTLE, GameState.SKIP_OPPONENT, GameState.READ_OPPONENT_STATS)
             GameState.SKIP_OPPONENT -> setOf(GameState.SEARCH_OPPONENT, GameState.RETURN_TO_MENU)
             GameState.START_BATTLE -> setOf(GameState.WAIT_BATTLE_LOADING, GameState.IN_BATTLE, GameState.SKIP_OPPONENT, GameState.RETURN_TO_MENU)
-            GameState.WAIT_BATTLE_LOADING -> setOf(GameState.IN_BATTLE, GameState.BATTLE_FINISHED)
+            GameState.WAIT_BATTLE_LOADING -> setOf(GameState.IN_BATTLE, GameState.BATTLE_FINISHED, GameState.READ_OPPONENT_STATS)
             GameState.IN_BATTLE -> setOf(GameState.CHECK_HERO_HEALTH, GameState.USE_SPELL, GameState.SUMMON_TROOPS, GameState.MOVE_HERO, GameState.BATTLE_FINISHED)
             GameState.CHECK_HERO_HEALTH -> setOf(GameState.USE_SPELL, GameState.SUMMON_TROOPS, GameState.MOVE_HERO, GameState.IN_BATTLE, GameState.BATTLE_FINISHED)
             GameState.USE_SPELL -> setOf(GameState.SUMMON_TROOPS, GameState.MOVE_HERO, GameState.IN_BATTLE)

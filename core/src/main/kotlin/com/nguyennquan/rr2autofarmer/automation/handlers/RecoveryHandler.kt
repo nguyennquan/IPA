@@ -2,7 +2,6 @@ package com.nguyennquan.rr2autofarmer.automation.handlers
 
 import com.nguyennquan.rr2autofarmer.automation.FarmSession
 import com.nguyennquan.rr2autofarmer.automation.GameState
-import com.nguyennquan.rr2autofarmer.automation.HaltCause
 import com.nguyennquan.rr2autofarmer.automation.StateHandler
 import com.nguyennquan.rr2autofarmer.automation.Step
 import com.nguyennquan.rr2autofarmer.recovery.RecoveryStep
@@ -17,9 +16,6 @@ internal object RecoveryHandler : StateHandler {
                 session.statistics.recovered()
                 Step.Go(step.state, step.why)
             }
-            is RecoveryStep.Relaunch ->
-                if (session.recovery.mayRelaunch(session.now())) Step.Go(GameState.LAUNCH_GAME, step.why)
-                else Step.Halt(HaltCause.RECOVERY_FAILED, "${HaltCause.RECOVERY_FAILED.name}: ${step.why}")
             is RecoveryStep.Halt -> if (session.settings.dryRunMode && step.resumable) Step.Wait() else Step.Halt(step.cause, step.message, step.resumable)
         }
     }
