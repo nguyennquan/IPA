@@ -91,6 +91,13 @@ jobs:
           scripts/ci/verify_apk.sh "dist/$APK" build/apk.properties
           (cd dist && sha256sum "$APK" > "$APK.sha256" && cat "$APK.sha256")
 
+      # Ký cùng khóa với APK ở trên nên chỉ cài kèm được với đúng bản này. Dùng cho workflow kiểm thử trên emulator.
+      - name: Build APK test và trình mô phỏng game
+        run: |
+          scripts/ci/gradle.sh assemble-tests :app:assembleDebugAndroidTest :simulator:assembleDebug
+          mkdir -p test-kit
+          cp app/build/outputs/apk/androidTest/debug/*.apk simulator/build/outputs/apk/debug/*.apk test-kit/
+
       - name: Ghi tóm tắt
         run: python3 scripts/ci/report.py summary build/apk.properties
 
@@ -103,6 +110,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+
+      - name: Tải bộ kiểm thử thiết bị lên
+        uses: actions/upload-artifact@v7
+        with:
+          name: RR2-Auto-Farmer-Emulator-Test-Kit
+          path: test-kit/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Tải báo cáo kiểm thử lên
         if: ${{ !cancelled() }}

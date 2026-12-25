@@ -181,9 +181,11 @@ class FloatingOverlay(context: Context) {
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    onDrag((event.rawX - lastX).toInt(), (event.rawY - lastY).toInt())
-                    lastX = event.rawX
-                    lastY = event.rawY
+                    // Phần lẻ của pixel được dồn sang lần sau, nếu không thì kéo chậm cửa sổ sẽ đứng yên.
+                    val dx = (event.rawX - lastX).toInt(); val dy = (event.rawY - lastY).toInt()
+                    onDrag(dx, dy)
+                    lastX += dx
+                    lastY += dy
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragging = false; onDrop() }
             }

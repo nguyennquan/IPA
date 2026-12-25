@@ -1,0 +1,88 @@
+name: RR2 Auto Farmer - Emulator Tests
+
+# Kiểm thử đúng file APK mà workflow build đã tạo ra cho commit này, trên Google Android Emulator.
+# Game thật không có ở đây (file game không được đưa lên repo), nên các test dùng trình mô phỏng `:simulator`.
+on:
+  push:
+    branches: [feature/rr2-auto-farmer]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Chờ APK của commit này
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    outputs:
+      run: ${{ steps.build.outputs.run }}
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v7
+
+      - name: Chờ workflow build xong
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/emulator/wait_for_build.sh >> "$GITHUB_OUTPUT"
+
+  device:
+    name: Android API ${{ matrix.api }}, ${{ matrix.group }}
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 30, group: standard }
+          - { api: 33, group: standard }
+          - { api: 34, group: standard }
+          - { api: 33, group: stability }
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v7
+
+      - name: Tải APK và đối chiếu SHA-256, chữ ký, package, phiên bản
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ needs.apk.outputs.run }}
+        run: |
+          gh run download "$BUILD_RUN" --name RR2-Auto-Farmer-Android --dir apk
+          gh run download "$BUILD_RUN" --name RR2-Auto-Farmer-Emulator-Test-Kit --dir apk
+          (cd apk && sha256sum --check *.sha256)
+          scripts/ci/verify_apk.sh apk/RR2-Auto-Farmer-v1.0.0.apk apk.properties
+
+      - name: Cho phép dùng KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Chạy test trên emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: scripts/emulator/run_tests.sh apk evidence ${{ matrix.group }}
+
+      - name: Tải kết quả lên
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: RR2-Auto-Farmer-Emulator-API${{ matrix.api }}-${{ matrix.group }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30

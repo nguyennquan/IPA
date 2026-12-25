@@ -1,0 +1,195 @@
+package com.nguyennquan.rr2autofarmer.automation
+
+import android.os.Build
+import android.os.SystemClock
+import com.nguyennquan.rr2autofarmer.testing.Evidence
+import com.nguyennquan.rr2autofarmer.testing.FarmRig
+import com.nguyennquan.rr2autofarmer.testing.Phone
+import com.nguyennquan.rr2autofarmer.testing.Scene
+import com.nguyennquan.rr2autofarmer.testing.Simulator
+import com.nguyennquan.rr2autofarmer.testing.await
+import com.nguyennquan.rr2autofarmer.testing.awaitTrue
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** Những việc chen ngang giữa phiên: người dùng dừng, quyền bị thu hồi, game đóng, mất mạng, hộp thoại lạ. */
+class InterruptionTest {
+    @get:Rule val rig = FarmRig()
+
+    @Before fun play() = rig.playForReal()
+
+    @After fun restore() {
+        Phone.shell("dumpsys battery reset")
+        Phone.shell("svc wifi enable")
+        Phone.shell("svc data enable")
+        Phone.wake()
+    }
+
+    /** Trận không bao giờ tự kết thúc, để có thời gian can thiệp. */
+    private fun startLongBattle() {
+        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(100)); putFloat("roadLength", 1e9f); putLong("battleMs", 3_600_000); putFloat("damagePerSecond", 0f) }
+        rig.start()
+        rig.awaitScene(Scene.BATTLE)
+        val before = Simulator.journal.touches
+        awaitTrue("app chơi trận", 30) { Simulator.journal.touches > before + 3 }
+    }
+
+    @Test fun emergencyStopLetsGoAtOnce() {
+        startLongBattle()
+        val stop = await("nút dừng khẩn cấp trên cửa sổ nổi") { Phone.find(FarmCommand.EMERGENCY_STOP.label) }
+        val pressed = SystemClock.elapsedRealtime()
+        Phone.tap(stop)
+        var touches = Simulator.journal.touches; var lastTouch = pressed
+        while (SystemClock.elapsedRealtime() - pressed < 5_000) {
+            Simulator.journal.touches.let { if (it != touches) { touches = it; lastTouch = SystemClock.elapsedRealtime() } }
+            SystemClock.sleep(20)
+        }
+        val delay = lastTouch - pressed
+        Evidence.write("dung-khan-cap.txt", "Cú chạm cuối cùng của app tới màn hình chậm nhất $delay ms sau khi bấm Dừng khẩn cấp")
+        assertTrue("còn chạm sau $delay ms", delay < 1_000)
+        assertEquals(RunMode.NONE, rig.ui.mode); assertNull("phải ngừng ghi màn hình", rig.app.capture.geometry.value)
+        awaitTrue("cửa sổ nổi biến mất") { !rig.app.overlay.isShown }
+    }
+
+    @Test fun pauseAndResumeFromTheOverlay() {
+        startLongBattle()
+        Phone.tap(await("cửa sổ nổi thu nhỏ") { Phone.nodes().firstOrNull { it.packageName == Phone.context.packageName && it.isClickable && it.contentDescription == null } })
+        Phone.press(FarmCommand.PAUSE.label)
+        rig.awaitPause(HaltCause.USER)
+        Evidence.picture("cua-so-noi-tam-dung")
+        val searched = rig.ui.stats.searched
+        SystemClock.sleep(1_000)
+        assertEquals("đang tạm dừng thì không chạm", 0, rig.touchesDuring(5))
+        Phone.press(FarmCommand.RESUME.label)
+        val before = Simulator.journal.touches
+        awaitTrue("app chơi tiếp", 30) { Simulator.journal.touches > before + 3 }
+        assertEquals("số liệu của phiên còn nguyên", searched, rig.ui.stats.searched)
+    }
+
+    @Test fun switchingAppsStopsEveryTouch() {
+        startLongBattle()
+        Phone.shell("am start -a android.settings.SETTINGS")
+        rig.awaitPause(HaltCause.GAME_NOT_FOREGROUND)
+        SystemClock.sleep(500)
+        assertEquals(0, rig.touchesDuring(15))
+        assertTrue("app không được giành lại màn hình", Phone.frontPackage() != Simulator.PACKAGE)
+        rig.run(FarmCommand.RESUME)
+        rig.awaitScene(Scene.BATTLE)
+        val before = Simulator.journal.touches
+        awaitTrue("game được mở lại và chơi tiếp", 60) { Simulator.journal.touches > before + 3 }
+    }
+
+    @Test fun aGameThatClosedIsOpenedAgain() {
+        startLongBattle()
+        Phone.shell("am force-stop ${Simulator.PACKAGE}")
+        awaitTrue("game được mở lại", 60) { Phone.frontPackage() == Simulator.PACKAGE }
+        awaitTrue("vòng lặp chạy tiếp sau khi game khởi động lại", 120) { Simulator.journal.battles > 0 || Simulator.journal.scene == Scene.BATTLE }
+    }
+
+    @Test fun losingTheAccessibilityServicePauses() {
+        startLongBattle()
+        Phone.forbidAccessibility()
+        rig.awaitPause(HaltCause.ACCESSIBILITY_LOST)
+        assertEquals(0, rig.touchesDuring(5))
+        awaitTrue("cửa sổ nổi biến mất cùng dịch vụ") { !rig.app.overlay.isShown }
+        Phone.allowAccessibility()
+        rig.run(FarmCommand.RESUME)
+        val before = Simulator.journal.touches
+        awaitTrue("chơi tiếp khi bật lại dịch vụ", 60) { Simulator.journal.touches > before + 3 }
+    }
+
+    @Test fun losingTheScreenCapturePauses() {
+        startLongBattle()
+        Phone.onMain { rig.app.capture.stop() }
+        rig.awaitPause(HaltCause.CAPTURE_LOST)
+        assertEquals(0, rig.touchesDuring(5))
+        rig.run(FarmCommand.RESUME)
+        Phone.answerCapture(allow = true)
+        val before = Simulator.journal.touches
+        awaitTrue("chơi tiếp sau khi cho phép lại", 60) { Simulator.journal.touches > before + 3 }
+    }
+
+    @Test fun lockingTheScreenPauses() {
+        startLongBattle()
+        Phone.shell("input keyevent KEYCODE_SLEEP")
+        awaitTrue("tạm dừng khi tắt màn hình", 30) { rig.ui.engine.state == GameState.PAUSED }
+        assertTrue("lý do: ${rig.ui.engine.cause}", rig.ui.engine.cause in setOf(HaltCause.SCREEN_LOCKED, HaltCause.CAPTURE_LOST, HaltCause.GAME_NOT_FOREGROUND))
+        Phone.wake()
+        assertEquals(0, rig.touchesDuring(5))
+    }
+
+    @Test fun aLostConnectionIsRetriedAndTheLoopGoesOn() {
+        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(100)) }
+        rig.start()
+        rig.awaitScene(Scene.BATTLE)
+        Simulator.interrupt(Scene.CONNECTION_LOST)
+        awaitTrue("app bấm nối lại rồi đánh xong một trận", 240) { Simulator.journal.battles >= 1 }
+        assertEquals(emptyList<String>(), Simulator.journal.forbidden)
+    }
+
+    @Test fun withoutANetworkTheAppWaits() {
+        rig.start()
+        Phone.shell("svc wifi disable")
+        Phone.shell("svc data disable")
+        awaitTrue("máy mất mạng", 30) { !rig.app.device.isOnline() }
+        Simulator.interrupt(Scene.CONNECTION_LOST)
+        SystemClock.sleep(2_000L * Phone.patience)
+        assertEquals("chưa có mạng thì chưa bấm nối lại", 0, rig.touchesDuring(10))
+        Phone.shell("svc wifi enable")
+        Phone.shell("svc data enable")
+        awaitTrue("có mạng lại", 60) { rig.app.device.isOnline() }
+        awaitTrue("app tự nối lại", 60) { Simulator.journal.scene != Scene.CONNECTION_LOST }
+    }
+
+    @Test fun anOfferIsClosedNotBought() {
+        rig.start()
+        Simulator.interrupt(Scene.OFFER)
+        awaitTrue("quảng cáo được đóng", 40) { Simulator.journal.scene != Scene.OFFER }
+        assertEquals(emptyList<String>(), Simulator.journal.forbidden)
+    }
+
+    @Test fun aStrangeScreenPausesAndCanBeResumed() {
+        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(100)) }
+        rig.start()
+        rig.awaitScene(Scene.BATTLE)
+        Simulator.interrupt(Scene.STRANGE)
+        val before = Simulator.journal.touches
+        rig.awaitPause(HaltCause.UNKNOWN_SCREEN, 90)
+        assertEquals("không bấm bừa trên màn hình lạ", before, Simulator.journal.touches)
+        Simulator.interrupt(Scene.CASTLE)
+        rig.run(FarmCommand.RESUME)
+        awaitTrue("đánh tiếp một trận", 240) { Simulator.journal.battles >= 1 }
+    }
+
+    @Test fun aWeakBatteryPauses() {
+        rig.start()
+        Phone.shell("dumpsys battery unplug")
+        Phone.shell("dumpsys battery set level 10")
+        rig.awaitPause(HaltCause.LOW_BATTERY)
+        Phone.shell("dumpsys battery set level 90")
+        Phone.shell("dumpsys battery set temp 500")
+        SystemClock.sleep(6_000)
+        rig.run(FarmCommand.RESUME)
+        awaitTrue("tạm dừng vì nóng", 30) { rig.ui.engine.cause == HaltCause.OVERHEATED && rig.ui.isPaused }
+    }
+
+    @Test fun theNotificationCanStopTheSession() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Phone.shell("pm grant ${Phone.context.packageName} android.permission.POST_NOTIFICATIONS")
+        startLongBattle()
+        Phone.shell("cmd statusbar expand-notifications")
+        val stop = await("nút Dừng trong thông báo", 30) {
+            Phone.nodes().firstOrNull { it.packageName == "com.android.systemui" && it.text?.toString().equals(FarmCommand.STOP.label, ignoreCase = true) }
+        }
+        Evidence.picture("thong-bao")
+        Phone.tap(stop)
+        awaitTrue("phiên kết thúc") { rig.ui.mode == RunMode.NONE }
+        Phone.shell("cmd statusbar collapse")
+        assertEquals(GameState.STOPPED, rig.ui.engine.state)
+        assertEquals(0, rig.touchesDuring(5))
+    }
+}

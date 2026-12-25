@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Cài app, APK test và trình mô phỏng game lên thiết bị đang nối qua adb, rồi chạy các test thiết bị.
+# Mỗi lớp test chạy trong một tiến trình riêng, nên lớp này hỏng không kéo theo lớp khác.
+#
+# Dùng:   scripts/emulator/run_tests.sh <thư mục APK> <thư mục kết quả> [standard|stability]
+# Cần:    adb, python3, và một emulator hoặc máy thử. Test đổi cài đặt hệ thống của máy (Trợ năng, độ phân giải, pin
+#         giả lập) rồi trả lại, vì vậy đừng chạy trên máy đang dùng hằng ngày.
+# Biến:   PATIENCE  nhân mọi thời gian chờ trên máy chậm (mặc định 1)
+#         MINUTES   thời lượng của nhóm stability (mặc định 30)
+#         ONLY      chỉ chạy các lớp khớp biểu thức này, ví dụ ONLY=OverlayTest
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+apks=$1; out=$2; group=${3:-standard}
+app=com.nguyennquan.rr2autofarmer
+rm -rf "$out"; mkdir -p "$out/raw"
+
+adb wait-for-device
+prop() { adb shell getprop "$1" | tr -d '\r'; }
+api=$(prop ro.build.version.sdk)
+{
+  echo "Android $(prop ro.build.version.release) (API $api), $(prop ro.product.model), $(prop ro.product.cpu.abilist)"
+  echo "CPU: $(adb shell nproc | tr -d '\r') nhân"
+  adb shell cat /proc/meminfo | tr -d '\r' | head -1
+  adb shell wm size | tr -d '\r'
+  adb shell wm density | tr -d '\r'
+  adb shell df -h /data | tr -d '\r' | tail -1
+} | tee "$out/device.txt"
+
+one() { find "$apks" -name "$1" | head -1; }
+# Trình mô phỏng được cài ở chế độ mọi app đều thấy, để không phải khai báo tên nó trong app phát hành.
+visible=(); [ "$api" -lt 30 ] || visible=(--force-queryable)
+adb install -r -t "$(one 'RR2-Auto-Farmer-v*.apk')" &&
+  adb install -r -t "$(one '*androidTest*.apk')" &&
+  adb install -r -t "${visible[@]}" "$(one 'simulator-*.apk')" || { echo "::error title=Emulator API $api::Không cài được APK"; exit 1; }
+adb shell dumpsys package "$app" | tr -d '\r' | grep -E 'versionName|versionCode|primaryCpuAbi|firstInstallTime' | tee -a "$out/device.txt"
+
+adb logcat -G 16M; adb logcat -c
+adb logcat -v threadtime > "$out/logcat.txt" & logger=$!
+adb shell run-as "$app" rm -rf files/test-evidence
+
+run() { # run <tên lần chạy> <lớp hoặc lớp#test> [tham số thêm cho am instrument]
+  local name=$1 class=$2; shift 2
+  if [ -n "${ONLY:-}" ] && ! [[ $class =~ $ONLY ]]; then return; fi
+  echo "$(date +%T) $name"
+  timeout 5400 adb shell am instrument -w -r -e class "$app.$class" -e patience "${PATIENCE:-1}" "$@" \
+    "$app.test/$app.testing.SimulationTestRunner" > "$out/raw/$name.txt" 2>&1
+}
+
+if [ "$group" = stability ]; then
+  run StabilityTest automation.StabilityTest -e minutes "${MINUTES:-30}"
+else
+  run RestartTest-write 'settings.RestartTest#writes' -e restart write
+  run RestartTest-read 'settings.RestartTest#readsBack' -e restart read
+  for class in ui.AppScreensTest capture.CaptureTest accessibility.GestureTest overlay.OverlayTest calibration.CalibrationTest \
+    vision.RecognitionTest automation.InterruptionTest automation.FarmLoopTest; do
+    run "${class##*.}" "$class"
+  done
+fi
+
+adb exec-out run-as "$app" tar -c -C files test-evidence | tar -x -C "$out" 2>/dev/null || echo "Không có số đo nào được lưu"
+kill "$logger"
+python3 "$here/device_report.py" "$out" "API $api, $group"

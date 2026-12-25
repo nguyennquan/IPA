@@ -33,6 +33,8 @@ class Scenario(
     /** Cứ bao nhiêu lần về lâu đài thì hiện quảng cáo; 0 là không bao giờ. */
     val offerEvery: Int = 0,
     val loadingMs: Long = 1_200,
+    /** Thức ăn lúc đầu; mỗi trận tốn 120. */
+    val food: Int = 9_000,
 )
 
 /** Những gì game mô phỏng thật sự nhận được, để đối chiếu với thống kê của app auto. */
@@ -109,7 +111,7 @@ class World(private val now: () -> Long) {
         opponent = 0
         searches = 0
         castleVisits = 0
-        gold = 50_000; food = 9_000; pearls = 340
+        gold = 50_000; food = next.food; pearls = 340
         show(first)
     }
 

@@ -38,6 +38,8 @@ class ControlProvider : ContentProvider() {
             chests = b.getInt("chests", usual.chests),
             trapAt = b.getInt("trapAt", usual.trapAt),
             offerEvery = b.getInt("offerEvery", usual.offerEvery),
+            loadingMs = b.getLong("loadingMs", usual.loadingMs),
+            food = b.getInt("food", usual.food),
         )
     }
 
