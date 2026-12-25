@@ -5,6 +5,14 @@ import com.nguyennquan.rr2autofarmer.settings.FarmSettings
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 
+/** Con số được đọc cho lựa chọn này. */
+val DefenseMetric.field: NumberField
+    get() = when (this) {
+        DefenseMetric.CUSTOM_REGION -> NumberField.CUSTOM_DEFENSE
+        DefenseMetric.TROPHY_GAIN -> NumberField.TROPHY_GAIN
+        DefenseMetric.OPPONENT_TROPHIES, DefenseMetric.UNCONFIRMED -> NumberField.OPPONENT_TROPHIES
+    }
+
 /** Gom các lần đọc chỉ số của ĐÚNG MỘT đối thủ, theo chỉ số người dùng đã chọn. */
 class OpponentScanner(settings: FarmSettings) {
     private val validator = OpponentValidator(
@@ -13,11 +21,7 @@ class OpponentScanner(settings: FarmSettings) {
     private val readings = ArrayList<OpponentReading>()
 
     /** Chưa xác nhận chỉ số thì vẫn đọc cup đối thủ để hiển thị, nhưng [isMetricConfirmed] là false. */
-    val field: NumberField = when (settings.defenseMetric) {
-        DefenseMetric.CUSTOM_REGION -> NumberField.CUSTOM_DEFENSE
-        DefenseMetric.TROPHY_GAIN -> NumberField.TROPHY_GAIN
-        DefenseMetric.OPPONENT_TROPHIES, DefenseMetric.UNCONFIRMED -> NumberField.OPPONENT_TROPHIES
-    }
+    val field: NumberField = settings.defenseMetric.field
     val isMetricConfirmed: Boolean = settings.defenseMetric != DefenseMetric.UNCONFIRMED
 
     var opponentKey: String? = null

@@ -77,6 +77,7 @@ class AutomationEngine(
     @Volatile private var handsOff = false
     private var recoveryStreak = 0
     private var noFrameSinceMs: Long? = null
+    private var homeSinceMs: Long? = null
     private var battleFrameMs = 0L
     private var lastDryRun = "" to Long.MIN_VALUE / 2
 
@@ -131,6 +132,7 @@ class AutomationEngine(
             command == Command.RESUME && current == GameState.PAUSED -> {
                 recoveryStreak = 0
                 noFrameSinceMs = null
+                homeSinceMs = null
                 session.unknownSinceMs = null
                 statistics.resume()
                 state.update { it.copy(cause = null, message = "") }
@@ -162,7 +164,9 @@ class AutomationEngine(
     private suspend fun step() {
         val current = machine.current
         session.device = device.status()
-        when (val verdict = safety.checkDevice(session.device, current)) {
+        val verdict = safety.checkDevice(session.device, current)
+        if (verdict != DeviceVerdict.Relaunch && homeSinceMs != null) cancelReopening()
+        when (verdict) {
             DeviceVerdict.Ok -> Unit
             DeviceVerdict.Relaunch -> return reopenGame()
             is DeviceVerdict.Pause -> return halt(verdict.cause, verdict.cause.label, resumable = true)
@@ -281,13 +285,31 @@ class AutomationEngine(
         delay(LAUNCH_WAIT_MS)
     }
 
+    /**
+     * Về Home có thể là game tự đóng, cũng có thể là người dùng muốn rời game. Không phân biệt được hai trường hợp nên
+     * app báo trước và chờ [REOPEN_AFTER_MS]; bấm Dừng hoặc mở ứng dụng khác trong lúc đó thì game không bị mở lại.
+     */
     private suspend fun reopenGame() {
-        if (settings.dryRunMode || !session.recovery.mayRelaunch(now())) {
-            return halt(HaltCause.GAME_NOT_FOREGROUND, "Game đã đóng", resumable = true)
+        if (settings.dryRunMode) return halt(HaltCause.GAME_NOT_FOREGROUND, "Game đã đóng", resumable = true)
+        val since = homeSinceMs ?: now().also {
+            homeSinceMs = it
+            write(LogLevel.WARNING, "Game không còn ở trước, sẽ mở lại sau ${REOPEN_AFTER_MS / 1000} giây nếu bạn không dừng")
         }
+        val left = REOPEN_AFTER_MS - (now() - since)
+        if (left > 0) {
+            state.update { it.copy(message = "Game đã đóng, mở lại sau ${(left + 999) / 1000} giây") }
+            return delay(minOf(left, 500))
+        }
+        cancelReopening()
+        if (!session.recovery.mayRelaunch(now())) return halt(HaltCause.GAME_NOT_FOREGROUND, "Game đã đóng", resumable = true)
         if (machine.current != GameState.RECOVERY) machine.transition(GameState.RECOVERY, "game đã tự đóng")
         statistics.recovered()
         machine.transition(GameState.LAUNCH_GAME, "mở lại game")
+    }
+
+    private fun cancelReopening() {
+        homeSinceMs = null
+        state.update { it.copy(message = "") }
     }
 
     private suspend fun retry(current: GameState, reason: String) {
@@ -358,6 +380,7 @@ class AutomationEngine(
         const val SETTLE_MS = 700L
         const val RETRY_MS = 1_000L
         const val LAUNCH_WAIT_MS = 4_000L
+        const val REOPEN_AFTER_MS = 10_000L
         const val NO_FRAME_LIMIT_MS = 8_000L
         const val MIN_BATTLE_GAP_MS = 20L
         const val MAX_RECOVERY_STREAK = 6

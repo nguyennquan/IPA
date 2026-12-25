@@ -247,6 +247,36 @@ class AutomationEngineTest {
         assertEquals(1, g.launches); assertEquals(1, e.stats.battles)
     }
 
+    @Test fun `going home gives the user time to stop before the game is opened again`() = runTest {
+        val g = game()
+        val e = engine(g)
+        var early = -1; var message = ""
+        drive(e, 60_000) {
+            kotlinx.coroutines.delay(8_000)
+            g.status = g.status.copy(gameInForeground = false, homeInForeground = true)
+            kotlinx.coroutines.delay(6_000)
+            early = g.launches; message = e.snapshot.value.message
+            e.stop()
+        }
+        assertEquals(0, early); assertEquals(0, g.launches)
+        assertTrue(message, message.contains("mở lại sau"))
+        assertEquals(GameState.STOPPED, e.now.state)
+    }
+
+    @Test fun `switching from home to another app pauses instead of opening the game`() = runTest {
+        val g = game()
+        val e = engine(g)
+        drive(e, 60_000) {
+            kotlinx.coroutines.delay(8_000)
+            g.status = g.status.copy(gameInForeground = false, homeInForeground = true)
+            kotlinx.coroutines.delay(5_000)
+            g.status = g.status.copy(homeInForeground = false)
+            kotlinx.coroutines.delay(20_000)
+            assertEquals(GameState.PAUSED, e.now.state)
+        }
+        assertEquals(0, g.launches)
+    }
+
     @Test fun `emergency stop cancels the running gesture at once`() = runTest {
         val g = game()
         val e = engine(g)

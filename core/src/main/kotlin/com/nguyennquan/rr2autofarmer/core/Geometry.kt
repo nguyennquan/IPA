@@ -52,4 +52,11 @@ data class RelativeRect(val left: Float, val top: Float, val right: Float, val b
         Math.round(right * frame.width),
         Math.round(bottom * frame.height),
     )
+
+    companion object {
+        fun of(area: RectPx, frame: FrameSize) = RelativeRect(
+            area.left.toFloat() / frame.width, area.top.toFloat() / frame.height,
+            area.right.toFloat() / frame.width, area.bottom.toFloat() / frame.height,
+        )
+    }
 }
