@@ -22,7 +22,7 @@ import java.io.File
  * Đo cả pipeline trên màn hình GHÉP từ icon và font thật của game ở nhiều độ phân giải. Chữ OCR do test cung cấp,
  * trong đó một phần cố ý đọc sai một chữ số. Đây không phải ảnh chụp game nên không thay cho kiểm thử thật.
  */
-class PipelineMeasurementTest {
+class PipelineMeasurementIntegrationTest {
     init { Pictures.load() }
 
     private val sizes = listOf(1280 to 720, 1600 to 900, 1920 to 1080, 2340 to 1080, 2400 to 1080, 2560 to 1440, 1280 to 800)

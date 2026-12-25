@@ -27,7 +27,7 @@ import org.opencv.core.Scalar
  * Pipeline chạy trên màn hình TỰ VẼ: icon tự vẽ, chữ OCR do test cung cấp. Dùng để kiểm tra logic ghép nối,
  * không thay cho kiểm thử với màn hình thật của game.
  */
-class ImageRecognitionEngineTest {
+class ImageRecognitionEngineIntegrationTest {
     init { Pictures.load() }
 
     private val art = mapOf(

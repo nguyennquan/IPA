@@ -1,0 +1,130 @@
+name: RR2 Auto Farmer - Build APK
+
+on:
+  push:
+    branches: [feature/rr2-auto-farmer]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build và kiểm tra APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APK: RR2-Auto-Farmer-v1.0.0.apk
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v7
+
+      - name: Cài JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cài Android SDK
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
+
+      # Action này tự đối chiếu checksum của gradle-wrapper.jar với danh sách chính thức của Gradle.
+      - name: Chuẩn bị Gradle và kiểm tra Gradle Wrapper
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          validate-wrappers: true
+
+      - name: Cấp quyền chạy cho gradlew
+        run: chmod +x gradlew scripts/ci/*.sh
+
+      # Khóa ký riêng là tùy chọn. Không khai báo Secrets thì APK được ký bằng debug key do máy build tự tạo.
+      - name: Chuẩn bị khóa ký
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RR2_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RR2_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RR2_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RR2_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Không có khóa riêng, dùng debug key."
+            exit 0
+          fi
+          umask 077
+          base64 -d <<< "$KEYSTORE_BASE64" > "$RUNNER_TEMP/release.jks"
+          {
+            echo "RR2_KEYSTORE_FILE=$RUNNER_TEMP/release.jks"
+            echo "RR2_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "RR2_KEY_ALIAS=$KEY_ALIAS"
+            echo "RR2_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Kiểm tra dependency
+        run: |
+          scripts/ci/gradle.sh dependencies :app:dependencies --configuration debugRuntimeClasspath
+          if grep -E " FAILED$" build/ci-logs/dependencies.log; then
+            echo "::error title=Dependency::Có dependency không tải được, xem log dependencies."
+            exit 1
+          fi
+
+      - name: Unit test
+        run: scripts/ci/gradle.sh unit-test :core:test :vision:test
+
+      - name: Integration test với game mô phỏng
+        run: scripts/ci/gradle.sh integration-test :core:integrationTest :vision:integrationTest
+
+      - name: Android Lint
+        run: scripts/ci/gradle.sh lint :app:lintDebug
+
+      - name: Build APK
+        run: scripts/ci/gradle.sh assemble :app:assembleDebug
+
+      - name: Đặt tên, kiểm tra chữ ký và nội dung APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/$APK"
+          scripts/ci/verify_apk.sh "dist/$APK" build/apk.properties
+          (cd dist && sha256sum "$APK" > "$APK.sha256" && cat "$APK.sha256")
+
+      - name: Ghi tóm tắt
+        run: python3 scripts/ci/report.py summary build/apk.properties
+
+      - name: Tải APK lên
+        id: apk
+        uses: actions/upload-artifact@v7
+        with:
+          name: RR2-Auto-Farmer-Android
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Tải báo cáo kiểm thử lên
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: RR2-Auto-Farmer-Test-Reports
+          path: |
+            */build/reports/tests/
+            */build/test-results/
+            build/ci-logs/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Tải báo cáo lint lên
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: RR2-Auto-Farmer-Lint-Reports
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Xóa khóa ký khỏi máy build
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/release.jks"

@@ -17,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AutomationEngineTest {
+class AutomationEngineIntegrationTest {
     private val real = FarmSettings(dryRunMode = false, defenseMetric = DefenseMetric.OPPONENT_TROPHIES)
     private val logs = mutableListOf<LogEntry>()
     private val screenshots = mutableListOf<String>()
