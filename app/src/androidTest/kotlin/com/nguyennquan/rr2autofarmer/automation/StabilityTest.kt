@@ -23,6 +23,8 @@ class StabilityTest {
     private class Sample(val second: Long, val totalMb: Double, val javaMb: Double, val nativeMb: Double, val threads: Int, val files: Int, val cpuPercent: Double, val battles: Int)
 
     private val samples = ArrayList<Sample>()
+    /** Thời gian của các lượt nhận diện, lấy cách nhau nửa giây. */
+    private val looks = ArrayList<Long>()
     private var cpuAt = 0L
     private var clockAt = 0L
 
@@ -37,6 +39,11 @@ class StabilityTest {
         )
         cpuAt = cpu; clockAt = now
     }
+
+    /** Số luồng theo tên, bỏ số thứ tự ở cuối tên, để biết luồng nào sinh thêm. */
+    private fun threadNames(): Map<String, Int> = File("/proc/self/task").list().orEmpty()
+        .mapNotNull { id -> runCatching { File("/proc/self/task/$id/comm").readText().trim() }.getOrNull() }
+        .groupingBy { it.replace(Regex("[-:_ ]?[0-9A-F]+(_[0-9A-F]+)?$"), "") }.eachCount()
 
     /** Mỗi hai phút một sự cố, lần lượt từng loại; app phải tự vượt qua hết. */
     private fun disturb(turn: Int) {
@@ -59,10 +66,12 @@ class StabilityTest {
         rig.start()
 
         var turn = 0; var nextTrouble = started + 120_000; var nextSample = started + 60_000
+        var threadsBefore = emptyMap<String, Int>()
         while (rig.ui.engine.state !in GameState.RESTING) {
             val now = SystemClock.elapsedRealtime()
             assertTrue("phiên phải tự dừng đúng giờ", now - started < (minutes + 3) * 60_000L)
-            if (now >= nextSample) { measure(started); nextSample += 30_000 }
+            if (now >= nextSample) { measure(started); nextSample += 30_000; if (samples.size == 1) threadsBefore = threadNames() }
+            rig.ui.engine.recognitionMs?.let(looks::add)
             if (now >= nextTrouble && turn < 7) { disturb(turn++); nextTrouble += 120_000 }
             SystemClock.sleep(500)
         }
@@ -82,10 +91,14 @@ class StabilityTest {
             change("tổng") { it.totalMb }, change("Java") { it.javaMb }, change("native") { it.nativeMb },
             change("luồng", "") { it.threads.toDouble() }, change("file mở", "") { it.files.toDouble() },
         )
+        val newThreads = threadNames().mapNotNull { (name, count) -> (count - (threadsBefore[name] ?: 0)).takeIf { it > 0 }?.let { "$name +$it" } }
+        val sorted = looks.sorted()
         Evidence.write(
             "do-on-dinh.txt",
             "$ending\nNhóm mẫu cuối so với nhóm mẫu đầu: ${changes.joinToString()}\n" +
-                "CPU trung bình ${"%.0f".format(samples.drop(1).map { it.cpuPercent }.average())}% của một nhân; bộ nhớ cao nhất ${"%.0f".format(samples.maxOf { it.totalMb })} MB",
+                "CPU trung bình ${"%.0f".format(samples.drop(1).map { it.cpuPercent }.average())}% của một nhân; bộ nhớ cao nhất ${"%.0f".format(samples.maxOf { it.totalMb })} MB\n" +
+                "Một lượt nhận diện: trung vị ${sorted.getOrNull(sorted.size / 2)} ms, 90% dưới ${sorted.getOrNull(sorted.size * 9 / 10)} ms, lâu nhất ${sorted.lastOrNull()} ms\n" +
+                "Luồng có thêm so với phút đầu: ${newThreads.joinToString().ifEmpty { "không" }}",
         )
         assertEquals("${rig.ui.engine.message}", HaltCause.TIME_LIMIT, rig.ui.engine.cause)
         assertEquals(emptyList<String>(), Simulator.journal.forbidden)

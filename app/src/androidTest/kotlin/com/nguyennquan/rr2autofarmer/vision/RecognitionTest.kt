@@ -1,10 +1,12 @@
 package com.nguyennquan.rr2autofarmer.vision
 
 import android.os.Bundle
+import android.os.SystemClock
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.ProbeReading
 import com.nguyennquan.rr2autofarmer.capture.CaptureGeometry
 import com.nguyennquan.rr2autofarmer.core.FrameSize
+import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.settings.FarmSettings
 import com.nguyennquan.rr2autofarmer.testing.Evidence
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
@@ -12,6 +14,7 @@ import com.nguyennquan.rr2autofarmer.testing.Phone
 import com.nguyennquan.rr2autofarmer.testing.Scene
 import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.await
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,19 +46,21 @@ class RecognitionTest {
 
         val total get() = correct + unsure + wrong
         val percent get() = 100.0 * correct / total
-        override fun toString() = "$name: $total lượt, đúng $correct (${"%.1f".format(percent)}%), chưa chắc $unsure, sai mà chắc $wrong" + mistakes.joinToString("") { "\n  $it" }
+        override fun toString() = "$name: $total lượt, đúng $correct (${"%.1f".format(percent)}%), chưa chắc $unsure, sai mà chắc $wrong" + mistakes.groupingBy { it }.eachCount().entries.joinToString("") { (what, times) -> "\n  $what (x$times)" }
     }
 
     @After fun restore() = Phone.restoreDisplay()
 
     @Test fun knowsEveryScreenAtEverySize() {
         val screens = Score("Màn hình"); val balances = Score("Số dư ở lâu đài"); val times = ArrayList<String>(); val byScene = LinkedHashMap<Scene, ArrayList<Long>>()
+        val raw = ArrayList<String>()
         rig.start(FarmCommand.PROBE)
         for ((long, short) in SIZES) {
             Phone.resize(long, short)
             val took = ArrayList<Long>()
             for (scene in Scene.entries - Scene.TOUCHPAD) {
                 show(scene)
+                raw += "${long}x$short $scene" + rawText()
                 repeat(READINGS) {
                     val reading = next(long, short)
                     val seen = reading.observation
@@ -71,18 +76,20 @@ class RecognitionTest {
             times += "${long}x$short: ${took.summary()}"
         }
         times += byScene.map { (scene, took) -> "$scene: ${took.summary()}" }
+        Evidence.write("chu-tren-man-hinh.txt", raw.joinToString("\n"))
         Evidence.write("nhan-dien-man-hinh.txt", listOf(screens, balances).joinToString("\n") + "\nThời gian một lượt:\n" + times.joinToString("\n"))
         assertEquals("$screens", 0, screens.wrong); assertEquals("$balances", 0, balances.wrong)
         assertTrue("$screens", screens.percent >= 95); assertTrue("$balances", balances.percent >= 90)
     }
 
     @Test fun neverMisreadsAnOpponent() {
-        val cups = Score("Cup đối thủ"); val prices = Score("Giá tìm và giá đánh")
+        val cups = Score("Cup đối thủ"); val prices = Score("Giá tìm và giá đánh"); val raw = ArrayList<String>()
         rig.start(FarmCommand.PROBE)
         for ((long, short) in SIZES) {
             Phone.resize(long, short)
             for (cup in CUPS) {
                 show(Scene.OPPONENT) { putIntArray("cups", intArrayOf(cup)) }
+                raw += "${long}x$short OPPONENT $cup" + rawText()
                 repeat(READINGS) {
                     val seen = next(long, short).observation.numbers
                     fun Score.check(field: NumberField, expected: Int) = add(expected, seen[field]?.value, (seen[field]?.confidence ?: 0f) >= sure, "${long}x$short cup $cup $field")
@@ -92,6 +99,7 @@ class RecognitionTest {
                 }
             }
         }
+        Evidence.write("chu-tren-doi-thu.txt", raw.joinToString("\n"))
         Evidence.write("nhan-dien-doi-thu.txt", listOf(cups, prices).joinToString("\n"))
         assertEquals("$cups", 0, cups.wrong); assertEquals("$prices", 0, prices.wrong)
         assertTrue("$cups", cups.percent >= 90)
@@ -101,6 +109,13 @@ class RecognitionTest {
     private fun show(scene: Scene, more: Bundle.() -> Unit = {}) {
         Simulator.start(scene) { putLong("loadingMs", 600_000); putLong("battleMs", 600_000); putFloat("damagePerSecond", 0f); more() }
         newerThan = rig.app.now() + SETTLE_MS
+    }
+
+    /** Nguyên văn kết quả ML Kit: mỗi từ kèm điểm tin cậy và khung chữ, để tái hiện được một lần đọc hỏng trên JVM. */
+    private fun rawText(): String {
+        SystemClock.sleep(SETTLE_MS)
+        val lines = runBlocking { rig.app.capture.withFrame(rig.app.now()) { rig.app.text.read(it.rgb, RectPx(0, 0, it.size.width, it.size.height)) } }.orEmpty()
+        return lines.joinToString("") { line -> " |" + line.words.joinToString("") { w -> " ${w.text}~${(w.confidence * 100).toInt()}~${w.bounds.left},${w.bounds.top},${w.bounds.right},${w.bounds.bottom}" } }
     }
 
     private fun next(long: Int, short: Int): ProbeReading = await("một lượt nhận diện ở $long x $short", 30) {

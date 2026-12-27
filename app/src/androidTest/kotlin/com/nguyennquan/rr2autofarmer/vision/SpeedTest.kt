@@ -1,5 +1,6 @@
 package com.nguyennquan.rr2autofarmer.vision
 
+import android.os.Process
 import android.os.SystemClock
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.GameState
@@ -16,59 +17,135 @@ import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.awaitTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.opencv.core.Core
+import org.opencv.core.CvType
+import org.opencv.core.Mat
+import org.opencv.core.Rect
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
+import java.io.File
 
-/** Từng chặng của một lượt nhìn mất bao lâu trên máy này, để biết chặng nào chậm khi app không theo kịp game. */
+/**
+ * Từng chặng của một lượt nhìn mất bao lâu trên máy này, để biết chặng nào chậm khi app không theo kịp game.
+ * Mỗi số đo gồm thời gian chờ và, trong ngoặc, thời gian CPU mà cả tiến trình đã dùng.
+ */
 class SpeedTest {
     @get:Rule val rig = FarmRig()
+    private val report = ArrayList<String>()
 
-    private class Look(val copy: Long, val read: Long, val understand: Long, val device: Long, val main: Long) {
-        val total get() = copy + read + understand
+    private class Took(val wall: Long, val cpu: Long) {
+        override fun toString() = "$wall ($cpu)"
     }
 
-    @Test fun everyStageOfALook() {
+    @Before fun keepCapturing() {
         rig.start(FarmCommand.PROBE)
         rig.run(FarmCommand.STOP)
         awaitTrue("ngừng nhận diện mà vẫn ghi hình") { rig.ui.mode == RunMode.NONE && rig.app.capture.geometry.value != null }
+    }
+
+    @Test fun everyStageOfALook() {
         val assets = runBlocking { rig.app.recognition.assets() }
-        val report = ArrayList<String>()
-        for ((scene, frameMs) in listOf(Scene.CASTLE to 0L, Scene.CASTLE to 50L, Scene.OPPONENT to 50L, Scene.BATTLE to 50L)) {
-            Simulator.start(scene) { putLong("frameMs", frameMs); putLong("battleMs", 600_000); putFloat("damagePerSecond", 0f) }
-            SystemClock.sleep(2_000)
-            var words: List<TextLine> = emptyList()
-            ImageRecognitionEngine(TextReader { _, _ -> words }, assets.icons, assets.digits).use { engine ->
-                var seen = ScreenKind.UNKNOWN
-                val looks = List(LOOKS) {
-                    val start = SystemClock.elapsedRealtime(); var copied = 0L; var read = 0L; var understood = 0L
-                    runBlocking {
-                        rig.app.capture.withFrame(rig.app.now()) { frame ->
-                            copied = SystemClock.elapsedRealtime()
-                            words = rig.app.text.read(frame.rgb, RectPx(0, 0, frame.size.width, frame.size.height))
-                            read = SystemClock.elapsedRealtime()
-                            seen = engine.recognize(frame, ObservationRequest(GameState.IDLE, NumberField.entries.toSet())).screen
-                            understood = SystemClock.elapsedRealtime()
+        val seen = HashMap<Scene, ScreenKind?>()
+        try {
+            report += machine()
+            for (scene in listOf(Scene.CASTLE, Scene.OPPONENT, Scene.BATTLE)) {
+                show(scene)
+                var words: List<TextLine> = emptyList()
+                ImageRecognitionEngine(TextReader { _, _ -> words }, assets.icons, assets.digits).use { engine ->
+                    val copy = ArrayList<Took>(); val read = ArrayList<Took>(); val understand = ArrayList<Took>()
+                    repeat(LOOKS) {
+                        val asked = clock()
+                        withFrame { frame ->
+                            copy += since(asked)
+                            read += took { words = rig.app.text.read(frame.rgb, RectPx(0, 0, frame.size.width, frame.size.height)) }
+                            understand += took { seen[scene] = engine.recognize(frame, ObservationRequest(GameState.IDLE, NumberField.entries.toSet())).screen }
                         }
                     }
-                    Look(copied - start, read - copied, understood - read, took { rig.app.device.status() }, took { Phone.onMain { } })
+                    report += "$scene: chép khung hình ${typical(copy)} ms, đọc chữ ${typical(read)} ms, tìm icon và so số ${typical(understand)} ms"
                 }
-                assertEquals(scene.expected, seen)
-                fun typical(stage: (Look) -> Long) = looks.map(stage).sorted()[LOOKS / 2]
-                report += "$scene, nghỉ $frameMs ms giữa hai lần vẽ: cả lượt ${typical { it.total }} ms, chậm nhất ${looks.maxOf { it.total }} ms " +
-                    "(chép khung hình ${typical { it.copy }}, đọc chữ ${typical { it.read }}, tìm icon và so số ${typical { it.understand }}); " +
-                    "hỏi tình trạng máy ${typical { it.device }} ms, main thread trả lời sau ${typical { it.main }} ms"
             }
+        } finally {
+            Evidence.write("toc-do.txt", report.joinToString("\n"))
         }
-        Evidence.write("toc-do.txt", report.joinToString("\n"))
+        assertEquals(seen.keys.associateWith { it.expected }, seen)
     }
 
-    private fun took(work: () -> Unit): Long {
-        val start = SystemClock.elapsedRealtime()
-        work()
-        return SystemClock.elapsedRealtime() - start
+    /** Thời gian đọc chữ theo cỡ ảnh, và tốc độ của vài phép xử lý ảnh cơ bản. */
+    @Test fun whatThisMachineIsCapableOf() {
+        val assets = runBlocking { rig.app.recognition.assets() }
+        show(Scene.CASTLE)
+        try {
+            withFrame { frame ->
+                for (width in listOf(1280, 960, 640)) {
+                    val small = Mat()
+                    Imgproc.resize(frame.rgb, small, Size(width.toDouble(), (frame.size.height * width / frame.size.width).toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+                    var words: List<TextLine> = emptyList()
+                    val read = List(LOOKS) { took { words = rig.app.text.read(small, RectPx(0, 0, small.cols(), small.rows())) } }
+                    report += "Đọc chữ trên ảnh rộng $width: ${typical(read)} ms, thấy ${words.map { it.text }}"
+                    small.release()
+                }
+                val words = rig.app.text.read(frame.rgb, RectPx(0, 0, frame.size.width, frame.size.height))
+                for (threads in listOf(1, 2, 4)) {
+                    Core.setNumThreads(threads)
+                    val understand = ImageRecognitionEngine(TextReader { _, _ -> words }, assets.icons, assets.digits).use { engine ->
+                        List(LOOKS) { took { engine.recognize(frame, ObservationRequest(GameState.IDLE, NumberField.entries.toSet())) } }
+                    }
+                    report += "OpenCV $threads luồng: tìm icon và so số ${typical(understand)} ms, " + basics(frame.rgb).joinToString(", ")
+                }
+            }
+        } finally {
+            Evidence.write("toc-do-may.txt", report.joinToString("\n"))
+        }
     }
+
+    private fun basics(rgb: Mat): List<String> {
+        val rgba = Mat(); val out = Mat(); val small = Mat(); val gray = Mat(); val icon = Mat()
+        Imgproc.cvtColor(rgb, rgba, Imgproc.COLOR_RGB2RGBA)
+        val convert = List(LOOKS) { took { Imgproc.cvtColor(rgba, out, Imgproc.COLOR_RGBA2RGB) } }
+        val shrink = List(LOOKS) { took { Imgproc.resize(rgb, small, Size(640.0, 360.0), 0.0, 0.0, Imgproc.INTER_AREA) } }
+        Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGB2GRAY)
+        val part = gray.submat(Rect(100, 100, 24, 24)).also { it.copyTo(icon) }
+        val mask = Mat(icon.size(), CvType.CV_8UC1, org.opencv.core.Scalar(255.0))
+        val match = List(LOOKS) { took { Imgproc.matchTemplate(gray, icon, out, Imgproc.TM_CCOEFF_NORMED, mask) } }
+        listOf(rgba, out, small, gray, icon, part, mask).forEach(Mat::release)
+        return listOf("đổi màu cả khung hình ${typical(convert)} ms", "thu nhỏ ${typical(shrink)} ms", "so một mẫu 24x24 trên ảnh 640x360 ${typical(match)} ms")
+    }
+
+    private fun show(scene: Scene) {
+        Simulator.start(scene) { putLong("battleMs", 600_000); putFloat("damagePerSecond", 0f) }
+        SystemClock.sleep(2_000)
+    }
+
+    /** App tự ngừng ghi hình sau 10 phút để không, nên thiếu khung hình phải thành lỗi chứ không được bỏ qua. */
+    private fun withFrame(work: suspend (Frame) -> Unit) = runBlocking {
+        checkNotNull(rig.app.capture.withFrame(rig.app.now()) { work(it) }) { "Không còn khung hình nào, ghi màn hình đã dừng" }
+    }
+
+    private fun machine(): String {
+        val cpu = File("/proc/cpuinfo").readLines()
+        fun value(vararg names: String) = cpu.firstOrNull { line -> names.any(line::startsWith) }?.substringAfter(':')?.trim().orEmpty()
+        val features = value("flags", "Features").split(' ').filter { it in INTERESTING }
+        val built = Core.getBuildInformation().lines().filter { "Baseline:" in it || "Dispatched" in it }.joinToString(", ") { it.trim().replace(Regex(" +"), " ") }
+        return "CPU ${value("model name", "Hardware")}, ${Runtime.getRuntime().availableProcessors()} nhân, có $features; OpenCV ${Core.VERSION}, ${Core.getNumThreads()} luồng, $built"
+    }
+
+    private fun clock() = Took(SystemClock.elapsedRealtime(), Process.getElapsedCpuTime())
+
+    private fun since(start: Took) = clock().let { Took(it.wall - start.wall, it.cpu - start.cpu) }
+
+    private inline fun took(work: () -> Unit): Took {
+        val start = clock()
+        work()
+        return since(start)
+    }
+
+    private fun typical(times: List<Took>) = times.sortedBy { it.wall }[times.size / 2]
 
     private companion object {
-        const val LOOKS = 15
+        const val LOOKS = 5
+        val INTERESTING = setOf("ssse3", "sse4_1", "sse4_2", "popcnt", "avx", "f16c", "fma", "avx2", "avx512f", "avx512_vnni", "asimd", "asimdhp", "asimddp", "i8mm")
     }
 }

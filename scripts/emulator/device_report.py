@@ -61,6 +61,24 @@ def app_failures(logcat):
             yield "ANR", "\n".join(part.split(": ", 1)[-1] for part in lines[i:i + 6])
 
 
+def essence(detail):
+    """Lời báo lỗi cùng dòng test gây ra nó, bỏ phần còn lại của stack trace."""
+    lines = detail.splitlines()
+    own = [line.strip() for line in lines if line.startswith("\tat ") and f"{APP}." in line and ".testing." not in line]
+    said = [line for line in lines if not line.startswith("\tat ") and not line.startswith("\t... ")]
+    return "\n".join(said)[:2500] + "".join(f"\n  {line}" for line in own[:3])
+
+
+def packed(parts, limit=60_000):
+    """Dồn nhiều đoạn vào ít annotation nhất, vì GitHub chỉ giữ 10 annotation mỗi loại, mỗi cái 64 KB."""
+    groups = [[]]
+    for part in parts:
+        if groups[-1] and sum(len(p.encode()) + 2 for p in groups[-1]) + len(part.encode()) > limit:
+            groups.append([])
+        groups[-1].append(part)
+    return ["\n\n".join(group) for group in groups if group]
+
+
 def junit(path, name, tests):
     suite = ET.Element("testsuite", name=name, tests=str(len(tests)), failures=str(sum(t[2] == FAILED for t in tests)), skipped=str(sum(t[2] == "skipped" for t in tests)))
     for cls, test, result, detail in tests:
@@ -99,16 +117,17 @@ def main(folder, name):
         with open(target, "a", encoding="utf-8") as summary:
             summary.write(text)
 
-    for cls, test, result, detail in [t for t in tests if t[2] == FAILED][:6]:
-        annotate("error", f"{name}: {cls}.{test}", detail[:3000])
+    failures = [f"{cls}.{test}\n{essence(detail)}" for cls, test, result, detail in tests if result == FAILED]
+    for number, text in enumerate(packed(failures)[:4], 1):
+        annotate("error", f"{name}: test hỏng {number}", text)
     for run, trouble in unfinished[:2]:
         annotate("error", f"{name}: {run} không chạy hết", trouble[:1500])
     for kind, detail in broken[:2]:
         annotate("error", f"{name}: {kind} của app", detail[:3000])
     results = [f"{marks[r]} {c}.{t}" for c, t, r, _ in tests] + [f"KHÔNG CHẠY HẾT {run}" for run, _ in unfinished]
     annotate("notice", name, totals + "\n" + device + "\n".join(results))
-    for start in range(0, len(figures), 3):
-        annotate("notice", f"{name}: số đo {start // 3 + 1}", "\n\n".join(f"[{f.stem}]\n{f.read_text().strip()[:6000]}" for f in figures[start:start + 3]))
+    for number, text in enumerate(packed([f"[{f.stem}]\n{f.read_text().strip()[:50_000]}" for f in figures])[:8], 1):
+        annotate("notice", f"{name}: số đo {number}", text)
     return 1 if count[FAILED] or unfinished or broken else 0
 
 

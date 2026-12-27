@@ -11,8 +11,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: emulator-${{ github.ref }}
-  cancel-in-progress: true
+  group: emulator-${{ github.sha }}
 
 jobs:
   apk:
@@ -43,7 +42,8 @@ jobs:
           - { api: 30, group: standard }
           - { api: 33, group: standard }
           - { api: 34, group: standard }
-          - { api: 33, group: stability }
+          # Thử cho máy ảo thấy đủ tập lệnh của CPU thật (AVX2), vì mặc định Android Emulator chỉ báo một CPU cũ hơn.
+          - { api: 33, group: stability, cpu: '-qemu -cpu host' }
     steps:
       - name: Lấy mã nguồn
         uses: actions/checkout@v7
@@ -74,7 +74,7 @@ jobs:
           cores: 4
           ram-size: 4096M
           disk-size: 8G
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none ${{ matrix.cpu }}
           disable-animations: true
           script: scripts/emulator/run_tests.sh apk evidence ${{ matrix.group }}
 
