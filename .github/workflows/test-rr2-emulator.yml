@@ -38,13 +38,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        api: [30, 33, 34]
+        group: [app, farm, recognition]
         include:
-          - { api: 30, group: standard }
-          - { api: 33, group: standard }
-          - { api: 34, group: standard }
           - { api: 33, group: stability }
-          # Chỉ đo tốc độ, xong trong vài phút.
-          - { api: 33, group: speed }
     steps:
       - name: Lấy mã nguồn
         uses: actions/checkout@v7
@@ -75,7 +72,8 @@ jobs:
           cores: 4
           ram-size: 4096M
           disk-size: 8G
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # Mặc định Android Emulator chỉ cho máy ảo thấy một CPU cũ, và khi thiếu AVX2 thì ML Kit đọc chữ chậm đi khoảng 4 lần.
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -qemu -cpu host
           disable-animations: true
           script: scripts/emulator/run_tests.sh apk evidence ${{ matrix.group }}
 

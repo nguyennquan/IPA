@@ -136,7 +136,19 @@ object Phone {
         if (captureButton(allow = false) != null) answerCapture(allow = false)
         val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(packageName)) { "Chưa cài $packageName" }
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        awaitTrue("$packageName ở trước", 20) { frontPackage() == packageName }
+        awaitTrue("$packageName ở trước", 20) { waitForOtherApps(); frontPackage() == packageName }
+    }
+
+    /**
+     * Máy ảo vừa bật còn bận nên Android hay báo app khác "không phản hồi", và hộp thoại đó che màn hình.
+     * Người dùng sẽ bấm Chờ. Nếu app không phản hồi là chính app đang thử thì đó là lỗi thật.
+     */
+    private fun waitForOtherApps() {
+        val wait = nodes().firstOrNull { it.viewIdResourceName == "android:id/aerr_wait" && !it.bounds.isEmpty } ?: return
+        val title = nodes().firstOrNull { it.viewIdResourceName == "android:id/alertTitle" }?.label.orEmpty()
+        check(context.applicationInfo.loadLabel(context.packageManager) !in title) { title }
+        tap(wait)
+        SystemClock.sleep(500)
     }
 
     fun home() {

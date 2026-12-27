@@ -101,7 +101,7 @@ class FarmRig : TestRule {
         run(command)
         if (mustAsk) Phone.answerCapture(allow = true)
         val mode = if (command == FarmCommand.PROBE) RunMode.PROBE else RunMode.FARM
-        awaitTrue("phiên bắt đầu", 30) { ui.mode == mode }
+        awaitTrue("phiên bắt đầu", 30) { ui.mode == mode && (mode == RunMode.PROBE || ui.engine.state != GameState.IDLE) }
     }
 
     fun awaitPause(cause: HaltCause, seconds: Int = 30) {

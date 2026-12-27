@@ -21,10 +21,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.opencv.core.Core
-import org.opencv.core.CvType
 import org.opencv.core.Mat
-import org.opencv.core.Rect
-import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import java.io.File
@@ -90,53 +87,30 @@ class SpeedTest {
                     small.release()
                 }
                 val words = rig.app.text.read(frame.rgb, RectPx(0, 0, frame.size.width, frame.size.height))
-                for (ipp in listOf(true, false)) {
-                    Core.setUseIPP(ipp)
-                    val name = if (ipp) "Có IPP" else "Không IPP"
-                    for (threads in listOf(1, 2, 4)) {
-                        Core.setNumThreads(threads)
-                        val understand = ImageRecognitionEngine(TextReader { _, _ -> words }, assets.icons, assets.digits).use { engine ->
-                            List(2 * LOOKS) { took { engine.recognize(frame, ObservationRequest(GameState.IDLE, NumberField.entries.toSet())) } }
-                        }
-                        report += "$name, $threads luồng: tìm icon và so số ${typical(understand)} ms, chậm nhất ${understand.maxOf { it.wall }} ms"
+                for (threads in listOf(1, 2, 4)) {
+                    Core.setNumThreads(threads)
+                    val understand = ImageRecognitionEngine(TextReader { _, _ -> words }, assets.icons, assets.digits).use { engine ->
+                        List(2 * LOOKS) { took { engine.recognize(frame, ObservationRequest(GameState.IDLE, NumberField.entries.toSet())) } }
                     }
-                    Core.setNumThreads(1)
-                    report += "$name, 1 luồng: " + basics(frame.rgb).entries.joinToString(", ") { (what, cost) -> "$what $cost ms" }
+                    report += "$threads luồng: tìm icon và so số ${typical(understand)} ms, chậm nhất ${understand.maxOf { it.wall }} ms"
                 }
+                report += basics(frame.rgb).entries.joinToString(", ") { (what, cost) -> "$what $cost ms" }
             }
         } finally {
-            Core.setUseIPP(true)
             Evidence.write("toc-do-may.txt", report.joinToString("\n"))
         }
     }
 
-    /** Từng phép tính nhỏ mà bộ nhận diện dùng, để thấy phép nào đắt bất thường trên máy này. */
+    /** Vài phép tính nhỏ mà bộ nhận diện dùng, để thấy phép nào đắt bất thường trên máy này. */
     private fun basics(rgb: Mat): Map<String, String> {
-        val rgba = Mat(); val small = Mat(); val gray = Mat(); val real = Mat(); val out = Mat()
-        Imgproc.cvtColor(rgb, rgba, Imgproc.COLOR_RGB2RGBA)
-        Imgproc.resize(rgb, small, Size(640.0, 360.0), 0.0, 0.0, Imgproc.INTER_AREA)
-        Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGB2GRAY)
-        gray.convertTo(real, CvType.CV_32F)
-        fun piece(width: Int, height: Int) = gray.submat(Rect(100, 100, width, height)).clone()
-        val icon = piece(24, 24); val mask = Mat(icon.size(), CvType.CV_8UC1, Scalar(255.0)); val digit = piece(40, 36); val around = piece(44, 38)
-        val square32 = Mat(real, Rect(0, 0, 256, 256)).clone(); val square64 = Mat().also { square32.convertTo(it, CvType.CV_64F) }
-        val kernel = Mat(11, 11, CvType.CV_32F, Scalar(0.01)); val table = Mat(150, 1440, CvType.CV_32F, Scalar(0.01)); val column = Mat(1440, 1, CvType.CV_32F, Scalar(0.01)); val none = Mat()
-        val a = FloatArray(1_000_000) { it % 7f }; val b = FloatArray(1_000_000) { it % 5f }; var sum = 0f
+        val out = Mat(); val pixels = ShortArray(1_000_000) { (it % 251).toShort() }; val weights = ShortArray(1_000_000) { (it % 13 - 6).toShort() }; var sum = 0
         val costs = linkedMapOf<String, () -> Unit>(
-            "đổi màu cả khung hình" to { Imgproc.cvtColor(rgba, out, Imgproc.COLOR_RGBA2RGB) },
-            "thu nhỏ còn 640x360" to { Imgproc.resize(rgb, small, Size(640.0, 360.0), 0.0, 0.0, Imgproc.INTER_AREA) },
-            "cấp phát rồi trả 1 MB" to { Mat(1000, 1000, CvType.CV_8UC1, Scalar(0.0)).release() },
-            "DFT 256x256 float" to { Core.dft(square32, out) },
-            "DFT 256x256 double" to { Core.dft(square64, out) },
-            "so mẫu 24x24 trên 640x360" to { Imgproc.matchTemplate(gray, icon, out, Imgproc.TM_CCOEFF_NORMED) },
-            "so mẫu 24x24 có mask" to { Imgproc.matchTemplate(gray, icon, out, Imgproc.TM_CCOEFF_NORMED, mask) },
-            "so một chữ số" to { Imgproc.matchTemplate(around, digit, out, Imgproc.TM_CCOEFF_NORMED) },
-            "lọc 11x11 trên 640x360" to { Imgproc.filter2D(real, out, CvType.CV_32F, kernel) },
-            "nhân ma trận 150x1440" to { Core.gemm(table, column, 1.0, none, 0.0, out) },
-            "một triệu phép nhân cộng bằng Kotlin" to { for (i in a.indices) sum += a[i] * b[i] },
+            "chuyển cả khung hình sang xám" to { Imgproc.cvtColor(rgb, out, Imgproc.COLOR_RGB2GRAY) },
+            "thu nhỏ còn 640x360" to { Imgproc.resize(rgb, out, Size(640.0, 360.0), 0.0, 0.0, Imgproc.INTER_AREA) },
+            "một triệu phép nhân cộng bằng Kotlin" to { for (i in pixels.indices) sum += pixels[i] * weights[i] },
         ).mapValues { (_, work) -> String.format(Locale.US, "%.2f", List(LOOKS) { val from = System.nanoTime(); work(); (System.nanoTime() - from) / 1e6 }.sorted()[LOOKS / 2]) }
-        listOf(rgba, small, gray, real, out, icon, mask, digit, around, square32, square64, kernel, table, column, none).forEach(Mat::release)
-        check(sum >= 0)
+        out.release()
+        check(sum != Int.MIN_VALUE)
         return costs
     }
 

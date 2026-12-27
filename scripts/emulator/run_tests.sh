@@ -2,7 +2,12 @@
 # Cài app, APK test và trình mô phỏng game lên thiết bị đang nối qua adb, rồi chạy các test thiết bị.
 # Mỗi lớp test chạy trong một tiến trình riêng, nên lớp này hỏng không kéo theo lớp khác.
 #
-# Dùng:   scripts/emulator/run_tests.sh <thư mục APK> <thư mục kết quả> [standard|stability|speed]
+# Dùng:   scripts/emulator/run_tests.sh <thư mục APK> <thư mục kết quả> [nhóm]
+# Nhóm:   app          giao diện, quyền, ghi màn hình, cử chỉ, cửa sổ nổi, căn chỉnh, lưu trữ
+#         farm         vòng lặp farm và các sự cố giữa chừng
+#         recognition  tốc độ và độ chính xác nhận diện
+#         all          cả ba nhóm trên (mặc định)
+#         stability    farm liên tục trong MINUTES phút
 # Cần:    adb, python3, và một emulator hoặc máy thử. Test đổi cài đặt hệ thống của máy (Trợ năng, độ phân giải, pin
 #         giả lập) rồi trả lại, vì vậy đừng chạy trên máy đang dùng hằng ngày.
 # Biến:   PATIENCE  nhân mọi thời gian chờ trên máy chậm (mặc định 1)
@@ -11,7 +16,7 @@
 #         LIMIT_MINUTES  tổng thời gian cho mọi test (mặc định 100); hết giờ thì dừng để còn kịp viết báo cáo
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-apks=$1; out=$2; group=${3:-standard}
+apks=$1; out=$2; group=${3:-all}
 app=com.nguyennquan.rr2autofarmer
 rm -rf "$out"; mkdir -p "$out/raw"
 
@@ -60,16 +65,24 @@ run() { # run <tên lần chạy> <lớp hoặc lớp#test> [tham số thêm cho
     "$app.test/$app.testing.SimulationTestRunner" > "$out/raw/$name.txt" 2>&1
 }
 
-run SpeedTest vision.SpeedTest
-if [ "$group" = stability ]; then
-  run StabilityTest automation.StabilityTest -e minutes "${MINUTES:-30}"
-elif [ "$group" = standard ]; then
+has() { [ "$group" = "$1" ] || [ "$group" = all ]; }
+if has recognition; then
+  run SpeedTest vision.SpeedTest
+  run RecognitionTest vision.RecognitionTest
+fi
+if has app; then
   run RestartTest-write 'settings.RestartTest#writes' -e restart write
   run RestartTest-read 'settings.RestartTest#readsBack' -e restart read
-  for class in ui.AppScreensTest capture.CaptureTest accessibility.GestureTest overlay.OverlayTest calibration.CalibrationTest \
-    automation.FarmLoopTest automation.InterruptionTest vision.RecognitionTest; do
+  for class in ui.AppScreensTest capture.CaptureTest accessibility.GestureTest overlay.OverlayTest calibration.CalibrationTest; do
     run "${class##*.}" "$class"
   done
+fi
+if has farm; then
+  run FarmLoopTest automation.FarmLoopTest
+  run InterruptionTest automation.InterruptionTest
+fi
+if [ "$group" = stability ]; then
+  run StabilityTest automation.StabilityTest -e minutes "${MINUTES:-30}"
 fi
 
 adb exec-out run-as "$app" tar -c -C files test-evidence | tar -x -C "$out" 2>/dev/null || echo "Không có số đo nào được lưu"

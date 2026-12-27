@@ -134,7 +134,7 @@ Chạy với emulator đang mở:
 scripts/emulator/run_tests.sh build/kit build/device-tests
 ```
 
-Dòng cuối cho biết số test đạt và hỏng; bản đầy đủ nằm trong `build/device-tests/summary.md`. Thêm `stability` vào cuối lệnh để chạy bài 30 phút, đổi thời lượng bằng biến `MINUTES`. Máy ảo không có tăng tốc phần cứng thì đặt `PATIENCE=10`.
+Dòng cuối cho biết số test đạt và hỏng; bản đầy đủ nằm trong `build/device-tests/summary.md`. Thêm tên nhóm vào cuối lệnh để chỉ chạy một phần: `app`, `farm` hoặc `recognition`; nhóm `stability` là bài farm liên tục 30 phút, đổi thời lượng bằng biến `MINUTES`. Máy ảo không có tăng tốc phần cứng thì đặt `PATIENCE=10`.
 
 ### Chạy cùng game thật
 

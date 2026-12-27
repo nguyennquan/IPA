@@ -64,13 +64,16 @@ object Simulator {
     const val START_GEMS = 25
     const val ATTACK_PRICE = 120
     const val SEARCH_PRICE = 75
+
+    /** Máy ảo vẽ bằng CPU nên vẽ dày sẽ giành CPU với phần nhận diện, điều không xảy ra trên điện thoại có GPU. */
+    private const val FRAME_MS = 200L
     private val uri: Uri = Uri.parse("content://$PACKAGE")
 
     val journal: Journal get() = Journal(call("journal"))
 
     /** Đặt lại từ đầu; tham số nào không ghi thì dùng mặc định của trình mô phỏng. */
     fun start(first: Scene = Scene.LOADING, scenario: Bundle.() -> Unit = {}) {
-        call("start", first.name, Bundle().apply(scenario))
+        call("start", first.name, Bundle().apply { putLong("frameMs", FRAME_MS) }.apply(scenario))
     }
 
     fun interrupt(scene: Scene) {
