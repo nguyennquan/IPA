@@ -10,6 +10,7 @@ import com.nguyennquan.rr2autofarmer.vision.toCv
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.MatOfDouble
 import org.opencv.core.MatOfFloat
 import org.opencv.core.MatOfInt
 import org.opencv.core.Rect
@@ -18,16 +19,51 @@ import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 data class DigitReading(val text: String, val confidence: Float)
 
 /** Mẫu của mười chữ số, cùng chiều cao [HEIGHT], canh giữa trên khung [WIDTH]. */
-class DigitGlyphs private constructor(internal val shapes: Map<Char, Mat>) {
-    fun release() = shapes.values.forEach { it.release() }
+class DigitGlyphs private constructor(shapes: Map<Char, Mat>) {
+    private val chars = shapes.keys.toList()
+
+    /** Mỗi hàng là một chữ số ở một vị trí xê dịch, đã trừ trung bình và đưa về độ dài 1. */
+    private val table = matScope { Mat().also { Core.vconcat(shapes.values.flatMap { shape -> SHIFTS.map { (x, y) -> own(row(shape, x, y)) } }, it) } }
+
+    init {
+        shapes.values.forEach { it.release() }
+    }
+
+    fun release() = table.release()
+
+    /** Độ giống (TM_CCOEFF_NORMED) của [canvas] với từng chữ số, ở vị trí khớp nhất khi xê dịch một hai pixel. */
+    internal fun scores(canvas: Mat): Map<Char, Double> = matScope {
+        val picture = mat(); val mean = own(MatOfDouble()); val deviation = own(MatOfDouble()); val products = mat()
+        Core.meanStdDev(canvas, mean, deviation)
+        val length = deviation.get(0, 0)[0] * sqrt(canvas.total().toDouble())
+        if (length < 1e-6) return@matScope chars.associateWith { 0.0 }
+        canvas.convertTo(picture, CvType.CV_32F, 1 / length)
+        Core.gemm(table, own(picture.reshape(1, canvas.total().toInt())), 1.0, own(Mat()), 0.0, products)
+        val values = FloatArray(products.rows()).also { products.get(0, 0, it) }
+        chars.withIndex().associate { (i, char) -> char to (0 until SHIFTS.size).maxOf { values[i * SHIFTS.size + it] }.toDouble() }
+    }
 
     companion object {
         internal const val HEIGHT = 32
         internal const val WIDTH = 40
+
+        /** Nét chữ cách mép khung ít nhất hai pixel nên xê dịch chừng này không cắt mất nét nào. */
+        private val SHIFTS = (-1..1).flatMap { y -> (-2..2).map { x -> x to y } }
+
+        private fun row(shape: Mat, dx: Int, dy: Int): Mat = matScope {
+            val moved = own(Mat.zeros(shape.size(), CvType.CV_32F)); val picture = mat(); val norm = mat()
+            shape.convertTo(picture, CvType.CV_32F)
+            val w = shape.cols() - abs(dx); val h = shape.rows() - abs(dy)
+            own(picture.submat(Rect(maxOf(0, -dx), maxOf(0, -dy), w, h))).copyTo(own(moved.submat(Rect(maxOf(0, dx), maxOf(0, dy), w, h))))
+            Core.subtract(moved, Scalar(Core.mean(moved).`val`[0]), norm)
+            Core.normalize(norm, norm)
+            own(norm.reshape(1, 1)).clone()
+        }
 
         /** [pictures] là ảnh xám, nét sáng trên nền tối. */
         fun fromPictures(pictures: Map<Char, Mat>): DigitGlyphs =
@@ -194,14 +230,8 @@ class DigitReader(private val glyphs: DigitGlyphs) {
 
     private fun classify(ink: Mat): Digit? = matScope {
         val canvas = own(DigitGlyphs.canvas(Rect(0, 0, ink.cols(), ink.rows()), ink) ?: return@matScope null)
-        val padded = mat()
-        Core.copyMakeBorder(canvas, padded, 1, 1, 2, 2, Core.BORDER_CONSTANT, Scalar(0.0))
-        val result = mat()
-        val ranked = glyphs.shapes.map { (char, shape) ->
-            Imgproc.matchTemplate(padded, shape, result, Imgproc.TM_CCOEFF_NORMED)
-            char to Core.minMaxLoc(result).maxVal
-        }.sortedByDescending { it.second }
-        Digit(ranked[0].first, ranked[0].second, ranked[0].second - ranked[1].second)
+        val ranked = glyphs.scores(canvas).entries.sortedByDescending { it.value }
+        Digit(ranked[0].key, ranked[0].value, ranked[0].value - ranked[1].value)
     }
 
     private companion object {

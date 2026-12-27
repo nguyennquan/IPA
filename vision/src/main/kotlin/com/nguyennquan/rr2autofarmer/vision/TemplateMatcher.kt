@@ -50,8 +50,17 @@ class IconTemplate(val name: String, val rgb: Mat, val mask: Mat, val unitsWide:
 /** [brightness] là độ sáng so với ảnh mẫu; thấp hơn 1 nhiều nghĩa là icon đang bị phủ tối hoặc bị khóa. */
 data class IconMatch(val bounds: RectPx, val score: Float, val scale: Float, val brightness: Float)
 
+/**
+ * Tìm trong `area` mọi chỗ khớp với icon ở một trong các cỡ `scales`: tối đa `limit` chỗ không chồng nhau, điểm cao trước.
+ *
+ * Chỗ nào đạt điểm `goodEnough` ngay ở cỡ được hỏi thì không cần dò thêm cỡ lân cận để khớp hơn nữa.
+ */
+fun interface IconSearch {
+    fun findAll(frame: Mat, icon: IconTemplate, area: RectPx, scales: List<Float>, minScore: Float, limit: Int, goodEnough: Float): List<IconMatch>
+}
+
 /** So khớp mẫu có mask, nhiều tỷ lệ, từ thô đến tinh. Không giữ trạng thái và tự giải phóng mọi `Mat` tạm. */
-object TemplateMatcher {
+object TemplateMatcher : IconSearch {
     private const val COARSE_SLACK = 0.30f
     private const val MIN_SIDE = 8
 
@@ -64,16 +73,15 @@ object TemplateMatcher {
     private class Peak(val x: Double, val y: Double, val scale: Float, val score: Double)
 
     fun find(frame: Mat, icon: IconTemplate, area: RectPx, scales: List<Float>, minScore: Float): IconMatch? =
-        findAll(frame, icon, area, scales, minScore, limit = 1).firstOrNull()
+        findAll(frame, icon, area, scales, minScore, limit = 1, goodEnough = 1f).firstOrNull()
 
-    /** Tối đa [limit] vị trí không chồng lên nhau, xếp theo điểm giảm dần. */
-    fun findAll(frame: Mat, icon: IconTemplate, area: RectPx, scales: List<Float>, minScore: Float, limit: Int): List<IconMatch> {
+    override fun findAll(frame: Mat, icon: IconTemplate, area: RectPx, scales: List<Float>, minScore: Float, limit: Int, goodEnough: Float): List<IconMatch> {
         val zone = area.insideOf(frame)
         val usable = scales.filter { it * minOf(icon.rgb.cols(), icon.rgb.rows()) >= MIN_SIDE && it * icon.rgb.cols() <= zone.width && it * icon.rgb.rows() <= zone.height }
         if (usable.isEmpty()) return emptyList()
         return matScope {
             val roi = own(frame.submat(zone.toCv()))
-            val found = coarse(roi, icon, usable, minScore, limit * 2 + 1).mapNotNull { refine(roi, icon, it, minScore) }.filter { it.score >= minScore }.sortedByDescending { it.score }
+            val found = coarse(roi, icon, usable, minScore, limit * 2 + 1).mapNotNull { refine(roi, icon, it, minScore, goodEnough) }.filter { it.score >= minScore }.sortedByDescending { it.score }
             val kept = ArrayList<IconMatch>()
             for (m in found) if (kept.size < limit && kept.none { overlap(it.bounds, m.bounds) }) kept += m
             kept.map { it.copy(bounds = RectPx(it.bounds.left + zone.left, it.bounds.top + zone.top, it.bounds.right + zone.left, it.bounds.bottom + zone.top)) }
@@ -114,9 +122,10 @@ object TemplateMatcher {
         kept
     }
 
-    private fun refine(roi: Mat, icon: IconTemplate, peak: Peak, minScore: Float): IconMatch? {
+    private fun refine(roi: Mat, icon: IconTemplate, peak: Peak, minScore: Float, goodEnough: Float): IconMatch? {
         var best = around(roi, icon, peak, peak.scale) ?: return null
         if (best.score < minScore - HOPELESS) return null
+        if (best.score >= goodEnough) return best
         for (step in floatArrayOf(0.96f, 1.04f)) around(roi, icon, peak, peak.scale * step)?.let { if (it.score > best.score) best = it }
         val center = best
         val start = Peak(center.bounds.left.toDouble(), center.bounds.top.toDouble(), center.scale, 0.0)

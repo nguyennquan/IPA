@@ -50,6 +50,14 @@ class TemplateMatcherTest {
         assertEquals(0.45f, hit.brightness, 0.08f)
     }
 
+    @Test fun `a match that is already good enough is not refined any further`() {
+        val frame = Pictures.noise(1280, 720)
+        Pictures.paste(frame, gold, 700, 300, 1.03)
+        fun scaleWhen(goodEnough: Float) = TemplateMatcher.findAll(frame, template(gold, "gold"), all, listOf(1f), 0.8f, 1, goodEnough).single().scale
+        assertEquals(1f, scaleWhen(goodEnough = 0.8f), 0f)
+        assertEquals(1.03f, scaleWhen(goodEnough = 1f), 0.015f)
+    }
+
     @Test fun `only the requested area is searched`() {
         val frame = Pictures.noise(1280, 720)
         Pictures.paste(frame, gold, 700, 300, 1.0)

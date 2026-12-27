@@ -37,7 +37,7 @@ class SlotLocator(private val icons: IconSet) {
     }
 
     private fun frames(rgb: Mat, templates: List<IconTemplate>, zone: RectPx, unit: Float): List<IconMatch> {
-        val all = templates.flatMap { t -> TemplateMatcher.findAll(rgb, t, zone, SCALES.map { it * t.scaleFor(unit) }, MIN_SCORE, MAX_SLOTS) }
+        val all = templates.flatMap { t -> TemplateMatcher.findAll(rgb, t, zone, SCALES.map { it * t.scaleFor(unit) }, MIN_SCORE, MAX_SLOTS, goodEnough = 1f) }
         val best = ArrayList<IconMatch>()
         for (m in all.sortedByDescending { it.score }) if (best.none { it.bounds.intersects(m.bounds) }) best += m
         return best.take(MAX_SLOTS).sortedBy { it.bounds.left }

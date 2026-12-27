@@ -37,7 +37,7 @@ internal class OpponentReader(private val finder: IconFinder, private val number
     fun read(scene: Scene, labels: List<LabelHit>): OpponentInfo {
         val buttonsTop = labels.filter { it.text == GameText.NEW_ENEMY || it.text == GameText.ATTACK }.minOfOrNull { it.bounds.top } ?: scene.frame.size.height
         val rewardTop = labels.filter { it.text == GameText.MAXIMUM_REWARD }.minOfOrNull { it.bounds.top }
-        val icons = finder.findAll(scene.frame, IconId.TROPHY, RectPx(0, 0, scene.frame.size.width, buttonsTop), limit = 4)
+        val icons = finder.findAll(scene.frame, IconId.TROPHY, RectPx(0, 0, scene.frame.size.width, buttonsTop), limit = 4, expected = 2)
         val above: RectPx?
         val below: RectPx?
         if (rewardTop != null) {

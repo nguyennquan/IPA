@@ -2,7 +2,7 @@
 # Cài app, APK test và trình mô phỏng game lên thiết bị đang nối qua adb, rồi chạy các test thiết bị.
 # Mỗi lớp test chạy trong một tiến trình riêng, nên lớp này hỏng không kéo theo lớp khác.
 #
-# Dùng:   scripts/emulator/run_tests.sh <thư mục APK> <thư mục kết quả> [standard|stability]
+# Dùng:   scripts/emulator/run_tests.sh <thư mục APK> <thư mục kết quả> [standard|stability|speed]
 # Cần:    adb, python3, và một emulator hoặc máy thử. Test đổi cài đặt hệ thống của máy (Trợ năng, độ phân giải, pin
 #         giả lập) rồi trả lại, vì vậy đừng chạy trên máy đang dùng hằng ngày.
 # Biến:   PATIENCE  nhân mọi thời gian chờ trên máy chậm (mặc định 1)
@@ -63,7 +63,7 @@ run() { # run <tên lần chạy> <lớp hoặc lớp#test> [tham số thêm cho
 run SpeedTest vision.SpeedTest
 if [ "$group" = stability ]; then
   run StabilityTest automation.StabilityTest -e minutes "${MINUTES:-30}"
-else
+elif [ "$group" = standard ]; then
   run RestartTest-write 'settings.RestartTest#writes' -e restart write
   run RestartTest-read 'settings.RestartTest#readsBack' -e restart read
   for class in ui.AppScreensTest capture.CaptureTest accessibility.GestureTest overlay.OverlayTest calibration.CalibrationTest \
