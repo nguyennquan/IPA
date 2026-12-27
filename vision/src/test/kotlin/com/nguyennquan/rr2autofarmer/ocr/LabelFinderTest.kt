@@ -47,11 +47,18 @@ class LabelFinderTest {
         assertNull(find(line("Treasure Chamber")).of(GameText.CHAMBER_TITLE))
     }
 
-    @Test fun `score falls with OCR confidence and with edit distance`() {
-        val exact = find(line("CONTINUE", confidence = 0.9f)).of(GameText.CONTINUE)!!
-        val typo = find(line("CONTlNUE", confidence = 0.9f)).of(GameText.CONTINUE)!!
-        assertEquals(0.9f, exact.confidence, 0.001f)
-        assertTrue(typo.confidence < exact.confidence)
+    private fun trust(text: String, label: GameText, ocr: Float) = find(line(text, confidence = ocr)).of(label)!!.confidence
+
+    @Test fun `a label read letter by letter is trusted even when the OCR doubts itself`() {
+        assertEquals(1f, trust("NEW ENEMY", GameText.NEW_ENEMY, ocr = 1f), 0.001f)
+        for (ocr in listOf(0.5f, 0.64f, 0.79f)) assertTrue("$ocr", trust("NEW ENEMY", GameText.NEW_ENEMY, ocr) >= 0.85f)
+    }
+
+    @Test fun `trust falls with the doubt of the OCR and faster with wrong letters`() {
+        assertTrue(trust("CONTINUE", GameText.CONTINUE, 0.6f) < trust("CONTINUE", GameText.CONTINUE, 0.9f))
+        assertTrue(trust("CONTlNUE", GameText.CONTINUE, 1f) < trust("CONTINUE", GameText.CONTINUE, 0.6f))
+        assertTrue("đọc gần như đoán mò thì không đủ để chạm", trust("NEW ENEMY", GameText.NEW_ENEMY, ocr = 0.2f) < 0.8f)
+        assertTrue("chữ ngắn sai một ký tự thì không đủ để chạm", trust("ATTACX", GameText.ATTACK, ocr = 0.8f) < 0.8f)
     }
 
     @Test fun `a phrase split over two lines is still found`() {

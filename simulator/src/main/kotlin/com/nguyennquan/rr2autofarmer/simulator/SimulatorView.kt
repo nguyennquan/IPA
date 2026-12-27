@@ -15,6 +15,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.view.MotionEvent
 import android.view.View
+import java.util.Locale
 import java.util.Random
 
 /** Vẽ [World] và chuyển mỗi lần chạm thành thao tác. Mọi hình ở đây đều tự vẽ, không lấy gì từ game thật. */
@@ -140,27 +141,29 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     }
 
     private fun Canvas.resources() {
-        val values = listOf(Coin.FOOD to world.food, Coin.GOLD to world.gold, Coin.GEM to world.gems, Coin.PEARL to world.pearls)
-        values.forEachIndexed { i, (coin, amount) ->
-            val x = 60f + i * 215
-            panel(RectF(x, 22f, x + 170, 66f), Color.rgb(44, 40, 62))
-            icon(coin.icon, x, 44f, 44f)
-            text("$amount", x + 34, 54f, 30f, Paint.Align.LEFT)
+        val values = listOf(Coin.GOLD to world.gold, Coin.GEM to world.gems, Coin.PEARL to world.pearls, Coin.FOOD to world.food)
+        values.forEachIndexed { row, (coin, amount) ->
+            val at = layout.balance(row)
+            panel(RectF(at.left, at.top + 14, at.right, at.bottom - 13), Color.rgb(44, 40, 62))
+            icon(coin.icon, at.left + 32, at.centerY(), if (coin == Coin.FOOD) 57.6f else 64f)
+            text("%,d".format(Locale.US, amount), at.left + 72, at.centerY() + 3, 20f, Paint.Align.LEFT)
         }
     }
 
     private fun Canvas.opponent() {
         val p = layout.opponentPanel
         panel(p, Color.rgb(66, 84, 132))
-        icon(R.drawable.icon_crown, p.left + 60, p.top + 72, 44f)
-        text(NAMES[world.opponent % NAMES.size] + " " + (world.opponent + 1), p.left + 95, p.top + 84, 30f, Paint.Align.LEFT)
-        icon(R.drawable.icon_trophy, p.right - 210, p.top + 72, 40f)
-        text("${world.cup}", p.right - 180, p.top + 84, 32f, Paint.Align.LEFT)
-        text("MAXIMUM REWARD:", p.centerX(), p.top + 170, 28f)
-        icon(R.drawable.icon_gold, p.left + 190, p.top + 232, 40f)
-        text("${900 + world.opponent * 13}", p.left + 220, p.top + 243, 30f, Paint.Align.LEFT)
-        icon(R.drawable.icon_trophy, p.right - 250, p.top + 232, 40f)
-        text("${world.gain}", p.right - 220, p.top + 243, 30f, Paint.Align.LEFT)
+        val name = p.top + 58
+        icon(R.drawable.icon_crown, p.left + 60, name, 48f)
+        text(NAMES[world.opponent % NAMES.size] + " " + (world.opponent + 1), p.left + 95, name, 30f, Paint.Align.LEFT)
+        icon(R.drawable.icon_trophy, p.right - 190, name, 40f)
+        text("${world.cup}", p.right - 162, name, 16f, Paint.Align.LEFT)
+        text("MAXIMUM REWARD:", p.centerX(), p.top + 130, 16f)
+        val reward = p.top + 176
+        icon(R.drawable.icon_gold, p.left + 190, reward, 36f)
+        text("%,d".format(Locale.US, 900 + world.opponent * 13), p.left + 216, reward, 30f, Paint.Align.LEFT)
+        icon(R.drawable.icon_trophy, p.right - 250, reward, 36f)
+        text("${world.gain}", p.right - 224, reward, 30f, Paint.Align.LEFT)
     }
 
     private fun Canvas.battle() {
@@ -184,23 +187,23 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     private fun Canvas.result(title: String, crowns: Int) {
         val p = layout.opponentPanel
         panel(p, Color.rgb(72, 64, 118))
-        text(title, p.centerX(), p.top + 96, 62f, fill = Color.rgb(255, 214, 92))
+        text(title, p.centerX(), p.top + 74, 52f, fill = Color.rgb(255, 214, 92))
         for (i in 0 until crowns) icon(R.drawable.icon_crown, p.centerX() - 90 + i * 90, p.top + 180, 70f)
-        icon(R.drawable.icon_gold, p.centerX() - 60, p.top + 270, 40f)
-        text(if (crowns > 0) "700" else "0", p.centerX() - 30, p.top + 281, 30f, Paint.Align.LEFT)
+        icon(R.drawable.icon_gold, p.centerX() - 50, p.top + 270, 36f)
+        text(if (crowns > 0) "700" else "0", p.centerX() - 24, p.top + 270, 30f, Paint.Align.LEFT)
     }
 
     private fun Canvas.chamber() {
         val p = layout.chamber
         panel(p, Color.rgb(58, 46, 88))
-        text("Chamber of Fortune", p.centerX(), p.top + 62, 40f)
-        text("Pick a chest", p.centerX(), p.top + 104, 24f)
+        text("Chamber of Fortune", p.centerX(), p.top + 48, 34f)
+        text("Pick a chest", p.centerX(), p.top + 96, 20f)
         for (i in 0 until world.scenario.chests) {
             val at = layout.chest(i)
             val open = i in world.opened
             rect(at, if (open) Color.rgb(70, 56, 48) else Color.rgb(150, 92, 44))
             rect(RectF(at.left, at.top + at.height() * 0.38f, at.right, at.top + at.height() * 0.5f), Color.rgb(222, 178, 78))
-            if (open && i % 2 == 1) { icon(R.drawable.icon_pearl, at.centerX() - 18, at.centerY() + 22, 34f); text("${World.CHEST_PEARLS}", at.centerX() + 6, at.centerY() + 32, 28f, Paint.Align.LEFT) }
+            if (open && i % 2 == 1) { icon(R.drawable.icon_pearl, at.centerX() - 18, at.centerY() + 22, 34f); text("${World.CHEST_PEARLS}", at.centerX() + 6, at.centerY() + 22, 24f, Paint.Align.LEFT) }
             if (!open) circle(at.centerX(), at.centerY(), 12f, Color.rgb(250, 226, 140))
         }
     }
@@ -208,7 +211,7 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     private fun Canvas.dialog(message: String) {
         val p = layout.popup
         panel(p, Color.rgb(66, 84, 132))
-        text(message, p.centerX(), p.top + 104, 27f)
+        text(message, p.centerX(), p.top + 95, 16f)
     }
 
     /** Màn hình không có chữ hay nút nào app biết. */
@@ -216,19 +219,22 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         for (i in 0 until 7) { rect(RectF(120f + i * 130, 150f + i * 40, 210f + i * 130, 230f + i * 40), Color.rgb(200 - i * 20, 90 + i * 20, 120)); circle(180f + i * 140, 520f - i * 30, 34f, Color.rgb(90, 200 - i * 15, 210)) }
     }
 
+    /** Nút có giá: nhãn ở trên, hàng dưới là icon tiền rồi con số, cả hàng canh giữa nút. */
     private fun Canvas.button(b: Button) {
         b.icon?.let { return icon(it, b.bounds.centerX(), b.bounds.centerY(), b.bounds.width()) }
         panel(b.bounds, Color.rgb(196, 128, 36))
         val middle = b.bounds.centerX()
         val price = b.price
-        if (price == null) return text(b.label.orEmpty(), middle, b.bounds.centerY() + 11, 31f)
-        text(b.label.orEmpty(), middle, b.bounds.top + 36, 29f)
-        val start = middle - ink.measureText(price.text) / 2 + if (price.coin == null) 0f else 14f
-        price.coin?.let { icon(it.icon, start - 22, b.bounds.bottom - 24, 34f) }
-        text(price.text, start, b.bounds.bottom - 14, 27f, Paint.Align.LEFT)
+        if (price == null) return text(b.label.orEmpty(), middle, b.bounds.centerY(), 20f)
+        val name = b.bounds.top + b.bounds.height() * 0.3f; val row = b.bounds.top + b.bounds.height() * 0.71f
+        text(b.label.orEmpty(), middle, name, 20f)
+        val coin = if (price.coin == null) 0f else 40f
+        val start = middle - (coin + width(price.text, 36f)) / 2
+        price.coin?.let { icon(it.icon, start + 16, row, 32f) }
+        text(price.text, start + coin, row, 36f, Paint.Align.LEFT)
     }
 
-    private fun Canvas.caption(message: String) = text(message, layout.centerX, layout.height * 0.74f, 40f)
+    private fun Canvas.caption(message: String) = text(message, layout.centerX, layout.height * 0.72f, 30f)
 
     private fun Canvas.spinner() {
         val angle = world.sceneMs / 5f % 360
@@ -266,13 +272,19 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         restore()
     }
 
-    /** Chữ sáng viền tối, như cách game vẽ chữ và số. */
-    private fun Canvas.text(value: String, x: Float, baseline: Float, size: Float, align: Paint.Align = Paint.Align.CENTER, fill: Int = Color.rgb(255, 250, 236)) {
-        ink.textSize = size; ink.textAlign = align
+    /** Chữ sáng viền tối, như cách game vẽ chữ và số. [size] là cỡ chữ của game, [y] là đường ngang giữa chữ in hoa. */
+    private fun Canvas.text(value: String, x: Float, y: Float, size: Float, align: Paint.Align = Paint.Align.CENTER, fill: Int = Color.rgb(255, 250, 236)) {
+        val baseline = y + size * CAPITAL / 2
+        ink.textSize = size * SAME_HEIGHT; ink.textAlign = align
         ink.style = Paint.Style.STROKE; ink.strokeWidth = size * 0.16f; ink.strokeJoin = Paint.Join.ROUND; ink.color = Color.rgb(44, 28, 20)
         drawText(value, x, baseline, ink)
         ink.style = Paint.Style.FILL; ink.color = fill
         drawText(value, x, baseline, ink)
+    }
+
+    private fun width(value: String, size: Float): Float {
+        ink.textSize = size * SAME_HEIGHT
+        return ink.measureText(value)
     }
 
     private fun gravel(): Bitmap {
@@ -290,6 +302,10 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     }
 
     private companion object {
+        /** Chữ in hoa và chữ số trong font của game cao bằng 0,84 cỡ chữ; trong font đậm của Android là 0,711. */
+        const val CAPITAL = 0.84f
+        const val SAME_HEIGHT = CAPITAL / 0.711f
+
         val NAMES = listOf("Sir Aldric", "Lady Wren", "Duke Orin", "Baron Vale", "Queen Isolde", "Knight Rowan", "Earl Bram")
     }
 }

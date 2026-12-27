@@ -20,7 +20,8 @@ internal class GameInk {
         for ((limit, color) in listOf(edge - 0.22 to Scalar(35.0, 22.0, 18.0), edge to fill)) {
             var pen = left.toDouble()
             for (c in text) {
-                val g = font.glyph(c)!!
+                val g = font.glyph(c)
+                if (g == null) { pen += SPACE * scale; continue }
                 val field = Mat(); val ink = Mat()
                 Imgproc.resize(page.alpha.submat(Rect(g.left, g.top, g.right - g.left, g.bottom - g.top)), field, Size(), scale, scale, Imgproc.INTER_LINEAR)
                 Imgproc.threshold(field, ink, limit * 255, 255.0, Imgproc.THRESH_BINARY)
@@ -32,5 +33,8 @@ internal class GameInk {
         return (left + width(text, height)).roundToInt()
     }
 
-    fun width(text: String, height: Int): Double = text.sumOf { font.glyph(it)!!.advance } * height / 37.0
+    fun width(text: String, height: Int): Double = text.sumOf { font.glyph(it)?.advance?.toDouble() ?: SPACE } * height / 37.0
+
+    /** Font của game không có hình cho dấu cách. */
+    private companion object { const val SPACE = 10.0 }
 }

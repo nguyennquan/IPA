@@ -6,7 +6,7 @@ Môi trường kiểm thử chạy được game tới màn hình kết nối nh
 
 | Phần | Đã kiểm tra tới đâu | Rủi ro khi dùng thật |
 |---|---|---|
-| Nhận ra lâu đài, màn hình đối thủ, trong trận, kết quả, rương | Trên khung hình ghép từ biểu tượng và font lấy trong file game, và trên trình mô phỏng | Bố cục thật có thể khác. App không nhận ra thì dừng |
+| Nhận ra lâu đài, màn hình đối thủ, trong trận, kết quả, rương | Trên khung hình ghép từ biểu tượng và font lấy trong file game, và trên trình mô phỏng. Cỡ chữ, nút, thanh tài nguyên theo số đo đọc từ code của game | Vị trí chính xác của từng thành phần có thể khác. App không nhận ra thì dừng |
 | Đọc cup của đối thủ | Như trên, với font số của chính game | Nền thật nhiều chi tiết hơn |
 | Dẫn hero tới cổng thành | Trên trình mô phỏng có đường đi đơn giản | Đường phòng thủ thật phức tạp hơn. Hero có thể kẹt, trận sẽ thua hoặc hết giờ |
 | Màn hình lúc đang tìm đối thủ và lúc tải trận | Chỉ biết từ file game | App chờ tới hết giờ rồi khôi phục hoặc tạm dừng |

@@ -15,6 +15,7 @@ from report import annotate  # noqa: E402
 
 APP = "com.nguyennquan.rr2autofarmer"
 STARTED, PASSED, FAILED = 1, 0, "failed"
+NOTICES = 10
 RESULTS = {0: PASSED, -1: FAILED, -2: FAILED, -3: "skipped", -4: "skipped"}
 
 
@@ -69,14 +70,31 @@ def essence(detail):
     return "\n".join(said)[:2500] + "".join(f"\n  {line}" for line in own[:3])
 
 
-def packed(parts, limit=60_000):
-    """Dồn nhiều đoạn vào ít annotation nhất, vì GitHub chỉ giữ 10 annotation mỗi loại, mỗi cái 64 KB."""
-    groups = [[]]
-    for part in parts:
-        if groups[-1] and sum(len(p.encode()) + 2 for p in groups[-1]) + len(part.encode()) > limit:
-            groups.append([])
-        groups[-1].append(part)
-    return ["\n\n".join(group) for group in groups if group]
+def pieces(text, limit):
+    """Cắt [text] thành các đoạn không quá [limit] byte, chỉ cắt giữa dòng khi chính dòng đó đã quá dài."""
+    piece = b""
+    for line in text.encode().splitlines(keepends=True):
+        if piece and len(piece) + len(line) > limit:
+            yield piece.decode(errors="ignore")
+            piece = b""
+        while len(line) > limit:
+            yield line[:limit].decode(errors="ignore")
+            line = line[limit:]
+        piece += line
+    if piece:
+        yield piece.decode(errors="ignore")
+
+
+def packed(parts, limit=4_000):
+    """Dồn nhiều đoạn vào ít annotation nhất: GitHub chỉ giữ 10 annotation mỗi loại cho một step và cắt mỗi cái ở 4.096 byte."""
+    groups = [""]
+    for piece in (piece for part in parts for piece in pieces(part, limit)):
+        joined = f"{groups[-1]}\n\n{piece}" if groups[-1] else piece
+        if len(joined.encode()) <= limit:
+            groups[-1] = joined
+        else:
+            groups.append(piece)
+    return [group for group in groups if group]
 
 
 def junit(path, name, tests):
@@ -108,7 +126,8 @@ def main(folder, name):
     rows = [f"## {name}", "", totals, "", "```", device.strip(), "```", "", "| Lớp | Test | Kết quả |", "|---|---|---|"]
     rows += [f"| {cls} | {test} | {marks[result]} |" for cls, test, result, _ in tests] + [f"| {run} | | KHÔNG CHẠY HẾT |" for run, _ in unfinished]
     rows += ["", "Các test này chạy với trình mô phỏng game của dự án, không phải Royal Revolt 2 thật."]
-    figures = sorted((out / "test-evidence").glob("*.txt"))
+    # Kết luận trước, nguyên văn OCR sau cùng, vì annotation có thể không đủ chỗ cho tất cả.
+    figures = sorted((out / "test-evidence").glob("*.txt"), key=lambda f: (f.name.startswith("chu-"), f.name))
     for figure in figures:
         rows += ["", f"### {figure.stem}", "", "```", figure.read_text().strip(), "```"]
     text = "\n".join(rows) + "\n"
@@ -118,16 +137,16 @@ def main(folder, name):
             summary.write(text)
 
     failures = [f"{cls}.{test}\n{essence(detail)}" for cls, test, result, detail in tests if result == FAILED]
-    for number, text in enumerate(packed(failures)[:4], 1):
+    for number, text in enumerate(packed(failures)[:6], 1):
         annotate("error", f"{name}: test hỏng {number}", text)
     for run, trouble in unfinished[:2]:
         annotate("error", f"{name}: {run} không chạy hết", trouble[:1500])
     for kind, detail in broken[:2]:
         annotate("error", f"{name}: {kind} của app", detail[:3000])
     results = [f"{marks[r]} {c}.{t}" for c, t, r, _ in tests] + [f"KHÔNG CHẠY HẾT {run}" for run, _ in unfinished]
-    annotate("notice", name, totals + "\n" + device + "\n".join(results))
-    for number, text in enumerate(packed([f"[{f.stem}]\n{f.read_text().strip()[:50_000]}" for f in figures])[:8], 1):
-        annotate("notice", f"{name}: số đo {number}", text)
+    reports = packed([totals + "\n" + device + "\n".join(results)]) + packed([f"[{f.stem}]\n{f.read_text().strip()}" for f in figures])
+    for number, text in enumerate(reports[:NOTICES], 1):
+        annotate("notice", f"{name}: {number}/{len(reports)}", text)
     return 1 if count[FAILED] or unfinished or broken else 0
 
 

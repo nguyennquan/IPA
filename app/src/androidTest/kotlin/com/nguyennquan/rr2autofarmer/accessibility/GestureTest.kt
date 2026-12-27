@@ -40,7 +40,7 @@ class GestureTest {
             }
         }
         // Game nhận sự kiện chạm sau khi hệ thống báo gửi xong, máy càng chậm thì càng lâu.
-        awaitTrue("trình mô phỏng nhận đủ $fingers ngón") { Simulator.journal.touches >= before + fingers }
+        awaitTrue("trình mô phỏng nhận đủ $fingers ngón của $gesture trên màn hình ${Phone.size}") { Simulator.journal.touches >= before + fingers }
         SystemClock.sleep(300)
         assertEquals("số ngón tay chạm xuống", before + fingers, Simulator.journal.touches)
     }
@@ -51,6 +51,8 @@ class GestureTest {
         for ((long, short) in listOf(1280 to 720, 2400 to 1080, 2560 to 1440)) {
             Phone.resize(long, short)
             Simulator.start(Scene.TOUCHPAD)
+            // Cửa sổ còn đang đổi cỡ thì hệ thống bỏ cú chạm.
+            awaitTrue("cửa sổ trò chơi phủ kín $long x $short") { Phone.frontWindow()?.let { it.width() == long && it.height() == short } == true }
             awaitTrue("ghi hình theo cỡ mới") { rig.app.capture.geometry.value?.display?.width == long }
             val geometry = rig.app.capture.geometry.value!!
             val aims = listOf(0.06f, 0.5f, 0.94f).flatMap { x -> listOf(0.08f, 0.5f, 0.92f).map { y -> PointPx(geometry.frame.width * x, geometry.frame.height * y) } }

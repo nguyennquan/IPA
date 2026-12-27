@@ -6,7 +6,9 @@ import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.GameState
 import com.nguyennquan.rr2autofarmer.automation.ObservationRequest
 import com.nguyennquan.rr2autofarmer.automation.RunMode
+import com.nguyennquan.rr2autofarmer.core.GameUiScale
 import com.nguyennquan.rr2autofarmer.core.RectPx
+import com.nguyennquan.rr2autofarmer.ocr.MlKitTextReader
 import com.nguyennquan.rr2autofarmer.ocr.TextLine
 import com.nguyennquan.rr2autofarmer.ocr.TextReader
 import com.nguyennquan.rr2autofarmer.testing.Evidence
@@ -75,17 +77,20 @@ class SpeedTest {
     /** Thời gian đọc chữ theo cỡ ảnh, và tốc độ của vài phép xử lý ảnh cơ bản. */
     @Test fun whatThisMachineIsCapableOf() {
         val assets = runBlocking { rig.app.recognition.assets() }
-        show(Scene.CASTLE)
         try {
+            // Hộp đối thủ có chữ nhỏ nhất, nên cỡ ảnh nào đọc được nó thì đọc được mọi màn hình khác.
+            show(Scene.OPPONENT)
             withFrame { frame ->
-                for (width in listOf(1280, 960, 640)) {
-                    val small = Mat()
-                    Imgproc.resize(frame.rgb, small, Size(width.toDouble(), (frame.size.height * width / frame.size.width).toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+                val unit = GameUiScale.pixelsPerUnit(frame.size)
+                for (pixelsPerUnit in listOf(1.0, 1.4, 1.8)) {
+                    val reader = MlKitTextReader { _, _ -> pixelsPerUnit / unit }
                     var words: List<TextLine> = emptyList()
-                    val read = List(LOOKS) { took { words = rig.app.text.read(small, RectPx(0, 0, small.cols(), small.rows())) } }
-                    report += "Đọc chữ trên ảnh rộng $width: ${typical(read)} ms, thấy ${words.map { it.text }}"
-                    small.release()
+                    val read = List(LOOKS) { took { words = reader.read(frame.rgb, RectPx(0, 0, frame.size.width, frame.size.height)) } }
+                    report += "Đọc chữ ở $pixelsPerUnit pixel cho một đơn vị UI: ${typical(read)} ms, thấy ${words.map { it.text }}"
                 }
+            }
+            show(Scene.CASTLE)
+            withFrame { frame ->
                 val words = rig.app.text.read(frame.rgb, RectPx(0, 0, frame.size.width, frame.size.height))
                 for (threads in listOf(1, 2, 4)) {
                     Core.setNumThreads(threads)

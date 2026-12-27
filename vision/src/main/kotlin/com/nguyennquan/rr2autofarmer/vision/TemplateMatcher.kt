@@ -19,8 +19,16 @@ import kotlin.math.sqrt
  *
  * [unitsWide] là bề rộng của icon trong game, tính bằng đơn vị UI; nhờ nó biết trước phải phóng ảnh bao nhiêu lần.
  * [coarseSide] là cạnh ngắn của icon ở bước tìm thô: mẫu có nét mảnh cần cạnh lớn hơn để nét không biến mất.
+ * [colourSlack] là độ lệch màu mà icon chuyển động tự tạo ra, ví dụ đồng vàng lúc lóe sáng.
  */
-class IconTemplate(val name: String, val rgb: Mat, val mask: Mat, val unitsWide: Float = rgb.cols().toFloat(), internal val coarseSide: Double = 12.0) {
+class IconTemplate(
+    val name: String,
+    val rgb: Mat,
+    val mask: Mat,
+    val unitsWide: Float = rgb.cols().toFloat(),
+    internal val coarseSide: Double = 12.0,
+    internal val colourSlack: Double = 0.0,
+) {
     init {
         require(rgb.type() == CvType.CV_8UC3 && mask.type() == CvType.CV_8UC1 && rgb.size() == mask.size()) { "Mẫu $name sai định dạng" }
     }
@@ -72,10 +80,39 @@ class IconTemplate(val name: String, val rgb: Mat, val mask: Mat, val unitsWide:
         mask.release()
     }
 
-    private companion object {
-        const val MIN_CUT = 4
-        const val MAX_STENCILS = 48
+    companion object {
+        private const val MIN_CUT = 4
+        private const val MAX_STENCILS = 48
+
+        /**
+         * Một mẫu đại diện cho mọi khung hình của icon chuyển động: màu trung bình ở phần mà khung hình nào cũng có.
+         *
+         * So với một khung hình bất kỳ của chính icon đó, mẫu này vẫn khớp cao, còn mẫu cắt từ riêng một khung thì không.
+         */
+        fun averageOf(name: String, frames: List<Pair<Mat, Mat>>, unitsWide: Float): IconTemplate = matScope {
+            val (first, alpha) = frames.first()
+            val same = frames.filter { (rgb, _) -> rgb.size() == first.size() }
+            val sum = own(Mat.zeros(first.size(), CvType.CV_32FC3)); val common = alpha.clone(); val picture = mat()
+            for ((rgb, mask) in same) {
+                rgb.convertTo(picture, CvType.CV_32FC3)
+                Core.add(sum, picture, sum)
+                Core.min(common, mask, common)
+            }
+            val average = Mat()
+            sum.convertTo(average, CvType.CV_8UC3, 1.0 / same.size)
+            fun colour(rgb: Mat) = Core.mean(rgb, common).`val`
+            val usual = colour(average)
+            IconTemplate(name, average, common, unitsWide, colourSlack = same.maxOf { (rgb, _) -> hueDistance(colour(rgb), usual) })
+        }
     }
+}
+
+private fun length(v: DoubleArray) = sqrt((0..2).sumOf { v[it] * v[it] })
+
+/** 0 khi hai màu chỉ khác nhau độ sáng, tối đa là căn bậc hai của 2. */
+private fun hueDistance(a: DoubleArray, b: DoubleArray): Double {
+    val la = length(a); val lb = length(b)
+    return if (la < 1 || lb < 1) sqrt(2.0) else sqrt((0..2).sumOf { (a[it] / la - b[it] / lb).let { d -> d * d } })
 }
 
 /** [brightness] là độ sáng so với ảnh mẫu; thấp hơn 1 nhiều nghĩa là icon đang bị phủ tối hoặc bị khóa. */
@@ -98,6 +135,9 @@ object TemplateMatcher : IconSearch {
     /** Điểm ở đúng tỷ lệ thô mà thấp hơn ngưỡng chừng này thì tinh chỉnh cũng không cứu được. */
     private const val HOPELESS = 0.22f
 
+    /** Ở ảnh thô, icon thường trông hợp nhất ở một cỡ lệch tới chừng này lần so với cỡ thật. */
+    private const val NEXT_SIZE = 1.3f
+
     /** Khi tinh chỉnh, icon lớn được thu nhỏ còn chừng này lần cạnh tìm thô, vì chi phí tăng theo diện tích. */
     private const val FINE_FACTOR = 3.6
 
@@ -115,7 +155,7 @@ object TemplateMatcher : IconSearch {
         if (usable.isEmpty()) return emptyList()
         return matScope {
             val roi = own(frame.submat(zone.toCv()))
-            val found = coarse(roi, icon, usable, minScore, limit * 2 + 1).mapNotNull { refine(roi, icon, it, minScore, goodEnough) }.filter { it.score >= minScore }.sortedByDescending { it.score }
+            val found = coarse(roi, icon, usable, minScore, limit * 2 + 1).mapNotNull { refine(roi, icon, it, usable, minScore, goodEnough) }.filter { it.score >= minScore }.sortedByDescending { it.score }
             val kept = ArrayList<IconMatch>()
             for (m in found) if (kept.size < limit && kept.none { overlap(it.bounds, m.bounds) }) kept += m
             kept.map { it.copy(bounds = RectPx(it.bounds.left + zone.left, it.bounds.top + zone.top, it.bounds.right + zone.left, it.bounds.bottom + zone.top)) }
@@ -154,43 +194,46 @@ object TemplateMatcher : IconSearch {
         kept
     }
 
-    private fun refine(roi: Mat, icon: IconTemplate, peak: Peak, minScore: Float, goodEnough: Float): IconMatch? {
-        var best = around(roi, icon, peak, peak.scale) ?: return null
-        if (best.score < minScore - HOPELESS) return null
-        if (best.score >= goodEnough) return best
-        for (step in floatArrayOf(0.96f, 1.04f)) around(roi, icon, peak, peak.scale * step)?.let { if (it.score > best.score) best = it }
-        val center = best
-        val start = Peak(center.bounds.left.toDouble(), center.bounds.top.toDouble(), center.scale, 0f)
-        for (step in floatArrayOf(0.98f, 1.02f)) around(roi, icon, start, center.scale * step)?.let { if (it.score > best.score) best = it }
-        return best
+    /** Ảnh thô chỉ đáng tin về vị trí. Vì vậy mỗi chỗ được so lại ở mọi cỡ gần đó trong [sizes] rồi mới tinh chỉnh quanh cỡ tốt nhất. */
+    private fun refine(roi: Mat, icon: IconTemplate, peak: Peak, sizes: List<Float>, minScore: Float, goodEnough: Float): IconMatch? {
+        var best = around(roi, icon, peak, peak.scale)
+        for (size in sizes) {
+            if (best != null && best.score >= goodEnough) return best
+            if (size == peak.scale || maxOf(size / peak.scale, peak.scale / size) > NEXT_SIZE) continue
+            around(roi, icon, peak, size)?.let { if (it.score > (best?.score ?: -1f)) best = it }
+        }
+        var top = best ?: return null
+        if (top.score < minScore - HOPELESS) return null
+        if (top.score >= goodEnough) return top
+        for (steps in listOf(floatArrayOf(0.96f, 1.04f), floatArrayOf(0.98f, 1.02f))) {
+            val start = Peak(top.bounds.left.toDouble(), top.bounds.top.toDouble(), top.scale, 0f)
+            for (step in steps) around(roi, icon, start, start.scale * step)?.let { if (it.score > top.score) top = it }
+        }
+        return top
     }
 
+    /** So ở cỡ [scale] quanh tâm của chỗ [peak]. */
     private fun around(roi: Mat, icon: IconTemplate, peak: Peak, scale: Float): IconMatch? = matScope {
         val width = Math.round(icon.rgb.cols() * scale); val height = Math.round(icon.rgb.rows() * scale)
+        val nearX = peak.x + icon.rgb.cols() * (peak.scale - scale) / 2; val nearY = peak.y + icon.rgb.rows() * (peak.scale - scale) / 2
         val shrink = (icon.coarseSide * FINE_FACTOR / minOf(width, height)).coerceAtMost(1.0)
         val stencil = icon.stencil(scale * shrink, colour = true) ?: return@matScope null
         val margin = maxOf(4, minOf(width, height) / 6)
-        val left = floor(peak.x - margin).toInt().coerceIn(0, roi.cols()); val top = floor(peak.y - margin).toInt().coerceIn(0, roi.rows())
-        val right = ceil(peak.x + width + margin).toInt().coerceAtMost(roi.cols()); val bottom = ceil(peak.y + height + margin).toInt().coerceAtMost(roi.rows())
+        val left = floor(nearX - margin).toInt().coerceIn(0, roi.cols()); val top = floor(nearY - margin).toInt().coerceIn(0, roi.rows())
+        val right = ceil(nearX + width + margin).toInt().coerceAtMost(roi.cols()); val bottom = ceil(nearY + height + margin).toInt().coerceAtMost(roi.rows())
         if (right - left < width || bottom - top < height) return@matScope null
         val full = own(roi.submat(Rect(left, top, right - left, bottom - top)))
         val window = if (shrink == 1.0) full else mat().also { Imgproc.resize(full, it, Size(ceil(full.cols() * shrink), ceil(full.rows() * shrink)), 0.0, 0.0, Imgproc.INTER_AREA) }
         val picture = Picture.of(window)
         val hit = stencil.closest(picture) ?: return@matScope null
         val seen = stencil.meanUnder(picture, hit.x, hit.y)
-        val score = hit.score * colourAgreement(seen, stencil.colour)
+        val score = hit.score * colourAgreement(seen, stencil.colour, icon.colourSlack)
         val x = (left + Math.round(hit.x / shrink).toInt()).coerceAtMost(roi.cols() - width)
         val y = (top + Math.round(hit.y / shrink).toInt()).coerceAtMost(roi.rows() - height)
         IconMatch(RectPx(x, y, x + width, y + height), score.toFloat(), scale, (length(seen) / length(stencil.colour)).toFloat())
     }
 
     /** 1 khi cùng sắc độ, giảm về 0 khi khác màu. Không phụ thuộc độ sáng. */
-    private fun colourAgreement(a: DoubleArray, b: DoubleArray): Double {
-        val la = length(a); val lb = length(b)
-        if (la < 1 || lb < 1) return 0.0
-        val distance = sqrt((0..2).sumOf { (a[it] / la - b[it] / lb).let { d -> d * d } })
-        return (1.0 - (abs(distance) - 0.08).coerceAtLeast(0.0) * 2.5).coerceIn(0.0, 1.0)
-    }
-
-    private fun length(v: DoubleArray) = sqrt((0..2).sumOf { v[it] * v[it] })
+    private fun colourAgreement(a: DoubleArray, b: DoubleArray, slack: Double): Double =
+        (1.0 - (hueDistance(a, b) - 0.08 - slack).coerceAtLeast(0.0) * 2.5).coerceIn(0.0, 1.0)
 }

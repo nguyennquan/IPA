@@ -4,8 +4,15 @@ import com.nguyennquan.rr2autofarmer.core.RectPx
 
 data class LabelHit(val text: GameText, val bounds: RectPx, val confidence: Float)
 
-/** Tìm các nhãn đã biết trong kết quả OCR, chịu được lỗi OCR nhỏ và chữ bị dính hoặc tách từ. */
+/**
+ * Tìm các nhãn đã biết trong kết quả OCR, chịu được lỗi OCR nhỏ và chữ bị dính hoặc tách từ.
+ *
+ * Độ tin cậy dựa trước hết vào số ký tự khớp: danh sách nhãn đóng, nên đọc trúng từng chữ của một nhãn đã là bằng chứng
+ * mạnh, còn điểm mà OCR tự chấm chỉ hạ bớt. Con số thì khác, sai một ký tự vẫn ra một số hợp lệ, nên [NumberReader] có luật riêng.
+ */
 object LabelFinder {
+    private const val DOUBT_WEIGHT = 0.3f
+
     private class Pattern(val text: GameText, val compact: String, val tokens: Int) {
         val tolerance = when (compact.length) {
             in 0..4 -> 0
@@ -60,7 +67,8 @@ object LabelFinder {
                     val distance = editDistance(window.joinToString("") { it.compact }, pattern.compact, pattern.tolerance)
                     if (distance > pattern.tolerance) continue
                     if (!pattern.text.sentence && !standsAlone(row, start, size)) continue
-                    val score = window.map { it.word.confidence }.average().toFloat() * (1f - distance.toFloat() / pattern.compact.length)
+                    val doubt = 1f - window.map { it.word.confidence }.average().toFloat()
+                    val score = (1f - distance.toFloat() / pattern.compact.length) * (1f - doubt * DOUBT_WEIGHT)
                     out += Candidate(pattern, window, distance, score)
                 }
             }

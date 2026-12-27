@@ -1,0 +1,108 @@
+package com.nguyennquan.rr2autofarmer.ocr
+
+import com.nguyennquan.rr2autofarmer.core.FrameSize
+import com.nguyennquan.rr2autofarmer.core.RectPx
+import com.nguyennquan.rr2autofarmer.testing.Art
+import com.nguyennquan.rr2autofarmer.testing.DrawnArt
+import com.nguyennquan.rr2autofarmer.testing.GameArt
+import com.nguyennquan.rr2autofarmer.testing.GameScreen
+import com.nguyennquan.rr2autofarmer.testing.Pictures
+import com.nguyennquan.rr2autofarmer.vision.Frame
+import com.nguyennquan.rr2autofarmer.vision.IconFinder
+import com.nguyennquan.rr2autofarmer.vision.NumberField
+import com.nguyennquan.rr2autofarmer.vision.Scene
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Đọc hộp đối thủ dựng đúng cỡ chữ, cỡ icon và khoảng cách trong mã của game. */
+class OpponentReaderTest {
+    init { Pictures.load() }
+
+    private val sizes = listOf(1280 to 720, 1600 to 900, 1920 to 1080, 2400 to 1080, 2560 to 1440).map { (w, h) -> FrameSize(w, h) }
+    private var frameId = 0L
+
+    private fun reader(art: Art, ocr: TextReader = TextReader { _, _ -> emptyList() }) = OpponentReader(IconFinder(art.icons), NumberReader(ocr, art.digits, requireTwoReaders = true))
+    private fun OpponentReader.look(screen: GameScreen): OpponentInfo = runBlocking { read(Scene(Frame(++frameId, frameId, screen.rgb), screen.lines), LabelFinder.find(screen.lines)) }
+    private fun OpponentInfo.values() = numbers.mapValues { it.value.value }
+    private fun OpponentInfo.cup() = numbers[NumberField.OPPONENT_TROPHIES]
+
+    @Test fun `the figures of an opponent are read at every resolution`() = readsAll(DrawnArt)
+    @Test fun `the figures of an opponent are read with the pictures of the game`() = readsAll(GameArt())
+
+    private fun readsAll(art: Art) {
+        val reader = reader(art)
+        for ((i, size) in sizes.withIndex()) for ((cup, gain) in listOf("120" to "25", "498" to "8", "1250" to "31", "0" to "12")) {
+            val screen = GameScreen(size, art, seed = i + 1).apply { opponent(cup, gain) }
+            val info = reader.look(screen)
+            assertEquals("$size", mapOf(NumberField.OPPONENT_TROPHIES to cup.toInt(), NumberField.TROPHY_GAIN to gain.toInt()), info.values())
+            assertTrue("$size $cup: ${info.cup()}", info.cup()!!.confidence >= 0.8f)
+            screen.rgb.release()
+        }
+    }
+
+    @Test fun `a cup that OCR misses in the whole picture is read from close up`() {
+        for (size in sizes) {
+            val screen = GameScreen(size, DrawnArt).apply { opponent("498", "25", cupSeenAs = null) }
+            var asked: RectPx? = null
+            val cup = reader(DrawnArt) { _, area -> asked = area; listOf(line("498", screen.cupBox)) }.look(screen).cup()
+            assertEquals("$size", 498, cup?.value)
+            assertTrue("$size $cup", cup!!.confidence >= 0.8f)
+            assertTrue("$size $asked phải bao trọn ${screen.cupBox}", asked!!.contains(screen.cupBox.center) && asked!!.left < screen.cupBox.left && asked!!.right > screen.cupBox.right)
+        }
+    }
+
+    @Test fun `a trophy that OCR reads as a digit does not change the cup`() {
+        val screen = GameScreen(sizes.first(), DrawnArt)
+        screen.opponent("120", "25", cupSeenAs = null)
+        val b = screen.cupBox
+        screen.read("2120", RectPx(b.left - 42, b.top, b.right, b.bottom))
+        val cup = reader(DrawnArt) { _, _ -> listOf(line("120", b)) }.look(screen).cup()
+        assertEquals(120, cup?.value)
+        assertTrue("$cup", cup!!.confidence >= 0.8f)
+    }
+
+    @Test fun `two readers that disagree leave the cup in doubt`() {
+        val screen = GameScreen(sizes.first(), DrawnArt).apply { opponent("498", "25", cupSeenAs = "48") }
+        val cup = reader(DrawnArt) { _, _ -> listOf(line("48", screen.cupBox)) }.look(screen).cup()
+        assertTrue("$cup", cup == null || cup.confidence < 0.5f)
+    }
+
+    @Test fun `a cup that only one reader sees stays in doubt`() {
+        val screen = GameScreen(sizes.first(), DrawnArt).apply { opponent("498", "25", cupSeenAs = null) }
+        val cup = reader(DrawnArt).look(screen).cup()
+        assertTrue("$cup", cup == null || cup.confidence < 0.8f)
+    }
+
+    @Test fun `the user may let the font reader alone read the small figure`() {
+        for (art in listOf(DrawnArt, GameArt())) for (size in sizes) {
+            val screen = GameScreen(size, art).apply { opponent("498", "25", cupSeenAs = null) }
+            val cup = OpponentReader(IconFinder(art.icons), NumberReader({ _, _ -> emptyList() }, art.digits, requireTwoReaders = false)).look(screen).cup()
+            assertEquals("$size", 498, cup?.value)
+            screen.rgb.release()
+        }
+    }
+
+    @Test fun `a number in the row above or below is not taken for the cup`() {
+        for (offset in listOf(-34f, 34f)) {
+            val screen = GameScreen(sizes.first(), DrawnArt).apply { opponent("498", "25", cupSeenAs = null) }
+            val b = screen.cupBox
+            screen.text("77", b.left.toFloat(), b.center.y + offset, 16f)
+            val cup = reader(DrawnArt) { _, area -> screen.lines.filter { area.contains(it.bounds.center) } + line("498", b) }.look(screen).cup()
+            assertEquals("lệch $offset", 498, cup?.value)
+            assertTrue("lệch $offset: $cup", cup!!.confidence >= 0.8f)
+        }
+    }
+
+    @Test fun `another opponent gets another key and the same one keeps it`() {
+        val reader = reader(DrawnArt)
+        fun key(name: String, cup: String) = reader.look(GameScreen(sizes.first(), DrawnArt).apply { opponent(cup, "25", name = name) }).key
+        val first = key("ROLAND", "498")
+        assertEquals(first, key("ROLAND", "498"))
+        assertNotEquals(first, key("BERTA", "77"))
+    }
+
+    private fun line(text: String, box: RectPx) = TextLine(listOf(TextWord(text, box, 0.9f)))
+}

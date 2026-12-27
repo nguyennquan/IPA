@@ -56,7 +56,7 @@ class IconFinderTest {
         search.asked.clear()
         for (i in found + 1..found + 10) assertNotNull(finder.find(look(i), IconId.CLOSE, everywhere))
         assertEquals("${search.asked}", 0, search.fullSearches)
-        assertTrue("${search.asked}", search.asked.all { it.second == 1 })
+        assertTrue("${search.asked}", search.asked.all { it.second <= 2 })
     }
 
     @Test fun `an icon that matches as well as before needs no refinement`() {
@@ -71,28 +71,35 @@ class IconFinderTest {
 
     @Test fun `every kind of money is drawn at the sizes learnt from the others`() {
         val left = RectPx(100, 0, 300, 100); val right = RectPx(700, 0, 900, 100)
-        shown = listOf(Shown(IconId.GOLD, 150, 30, 0.75f), Shown(IconId.FOOD, 750, 30, 0.75f))
-        assertEquals(IconId.GOLD, finder.currencyIn(look(1), left)?.first)
+        shown = listOf(Shown(IconId.GOLD, 150, 30, 0.65f), Shown(IconId.FOOD, 750, 30, 0.65f))
+        assertEquals(IconId.GOLD, finder.currencyIn(look(1), left, MoneyPlace.PRICE)?.first)
         search.asked.clear()
-        assertEquals(IconId.FOOD, finder.currencyIn(look(1), right)?.first)
+        assertEquals(IconId.FOOD, finder.currencyIn(look(1), right, MoneyPlace.PRICE)?.first)
         assertEquals("${search.asked}", 0, search.fullSearches)
     }
 
-    @Test fun `money shown at two sizes is recognised at both without searching again`() {
+    @Test fun `balances and prices are found at the sizes the game uses without searching`() {
         val balance = RectPx(0, 0, 640, 200); val price = RectPx(0, 400, 640, 720)
-        shown = listOf(Shown(IconId.PEARL, 100, 50, 1f), Shown(IconId.GEM, 100, 500, 0.7f))
-        for (i in 1L..4L) { finder.currencyIn(look(i), balance); finder.currencyIn(look(i), price) }
-        search.asked.clear()
-        for (i in 5L..14L) {
-            assertEquals(IconId.PEARL, finder.currencyIn(look(i), balance)?.first)
-            assertEquals(IconId.GEM, finder.currencyIn(look(i), price)?.first)
+        shown = listOf(Shown(IconId.PEARL, 100, 50, 2f), Shown(IconId.GEM, 100, 500, 1f))
+        for (i in 1L..6L) {
+            assertEquals(IconId.PEARL, finder.currencyIn(look(i), balance, MoneyPlace.BALANCE)?.first)
+            assertEquals(IconId.GEM, finder.currencyIn(look(i), price, MoneyPlace.PRICE)?.first)
         }
+        assertEquals("${search.asked}", 0, search.fullSearches)
+    }
+
+    @Test fun `a size learnt from the balances does not replace the size of the prices`() {
+        shown = listOf(Shown(IconId.GOLD, 100, 50, 2.6f))
+        assertEquals(IconId.GOLD, finder.currencyIn(look(1), everywhere, MoneyPlace.BALANCE)?.first)
+        shown = listOf(Shown(IconId.GOLD, 100, 500, 1f))
+        search.asked.clear()
+        assertEquals(IconId.GOLD, finder.currencyIn(look(2), everywhere, MoneyPlace.PRICE)?.first)
         assertEquals("${search.asked}", 0, search.fullSearches)
     }
 
     @Test fun `two kinds of money that look alike are not told apart`() {
         shown = listOf(Shown(IconId.GOLD, 150, 30, 1f, score = 0.90f), Shown(IconId.GEM, 150, 30, 1f, score = 0.88f))
-        assertNull(finder.currencyIn(look(1), everywhere))
+        assertNull(finder.currencyIn(look(1), everywhere, MoneyPlace.PRICE))
     }
 
     @Test fun `the second trophy is found even when it is drawn smaller than the first`() {

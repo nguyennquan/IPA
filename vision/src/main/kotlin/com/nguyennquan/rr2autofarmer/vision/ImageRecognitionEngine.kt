@@ -34,7 +34,7 @@ class ImageRecognitionEngine(
     requireTwoReaders: Boolean = true,
 ) : AutoCloseable {
     private val finder = IconFinder(icons)
-    private val numbers = NumberReader(digits, requireTwoReaders)
+    private val numbers = NumberReader(text, digits, requireTwoReaders)
     private val prices = PriceReader(finder, numbers)
     private val opponents = OpponentReader(finder, numbers)
     private val resources = ResourceReader(finder, numbers, calibration)
@@ -102,14 +102,14 @@ class ImageRecognitionEngine(
     }
 
     /** Vùng tự chọn chỉ có giá trị khi trong đó đúng một con số. */
-    private fun customDefense(scene: Scene): NumberReading? {
+    private suspend fun customDefense(scene: Scene): NumberReading? {
         val area = calibration?.pixels(CalibrationRegion.DEFENSE_CUP, scene.frame.size)?.firstOrNull() ?: return null
         val tokens = numbers.numberTokens(scene, area)
         return if (tokens.size > 1) NumberReading(null, 0f, tokens.joinToString(" / ") { it.text }) else numbers.read(scene, area, strict = true)
     }
 
     /** Rương trong Phòng Vận may chỉ miễn phí khi trên nó không có giá nào. */
-    private fun chests(scene: Scene, templates: List<Pair<CalibrationRegion, IconMatch>>): List<DetectedElement> {
+    private suspend fun chests(scene: Scene, templates: List<Pair<CalibrationRegion, IconMatch>>): List<DetectedElement> {
         val drawn = calibration?.pixels(CalibrationRegion.CHEST, scene.frame.size).orEmpty()
         val matched = templates.filter { it.first == CalibrationRegion.CHEST }.map { it.second.bounds }.filter { m -> drawn.none { it.intersects(m) } }
         return (drawn + matched).filterNot { scene.frame.covers(it) }.map { area ->

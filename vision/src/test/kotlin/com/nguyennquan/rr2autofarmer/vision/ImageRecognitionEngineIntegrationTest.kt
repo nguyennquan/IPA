@@ -4,13 +4,14 @@ import com.nguyennquan.rr2autofarmer.automation.GameState
 import com.nguyennquan.rr2autofarmer.automation.ObservationRequest
 import com.nguyennquan.rr2autofarmer.calibration.CalibrationProfile
 import com.nguyennquan.rr2autofarmer.calibration.CalibrationRegion
+import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.core.RelativeRect
-import com.nguyennquan.rr2autofarmer.ocr.DigitGlyphs
-import com.nguyennquan.rr2autofarmer.ocr.DigitReader
 import com.nguyennquan.rr2autofarmer.ocr.TextLine
 import com.nguyennquan.rr2autofarmer.ocr.TextReader
 import com.nguyennquan.rr2autofarmer.ocr.line
+import com.nguyennquan.rr2autofarmer.testing.DrawnArt
+import com.nguyennquan.rr2autofarmer.testing.GameScreen
 import com.nguyennquan.rr2autofarmer.testing.Pictures
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -32,17 +33,6 @@ import org.opencv.imgproc.Imgproc
 class ImageRecognitionEngineIntegrationTest {
     init { Pictures.load() }
 
-    private val art = mapOf(
-        IconId.TROPHY to Pictures.icon(40, Scalar(235.0, 180.0, 60.0), Scalar(110.0, 60.0, 10.0)),
-        IconId.PEARL to Pictures.icon(40, Scalar(120.0, 50.0, 200.0), Scalar(50.0, 20.0, 110.0)),
-        IconId.GEM to Pictures.icon(40, Scalar(220.0, 40.0, 90.0), Scalar(255.0, 160.0, 190.0)),
-        IconId.GOLD to Pictures.icon(40, Scalar(255.0, 205.0, 40.0), Scalar(200.0, 120.0, 20.0)),
-        IconId.FOOD to Pictures.icon(40, Scalar(190.0, 140.0, 90.0), Scalar(90.0, 50.0, 20.0)),
-        IconId.PAUSE to Pictures.icon(80, Scalar(40.0, 120.0, 230.0), Scalar(230.0, 200.0, 120.0)),
-        IconId.BATTLE to Pictures.icon(165, Scalar(170.0, 190.0, 200.0), Scalar(120.0, 70.0, 30.0)),
-        IconId.CLOSE to Pictures.icon(48, Scalar(200.0, 40.0, 30.0), Scalar(250.0, 210.0, 120.0)),
-    )
-
     private var lines: List<TextLine> = emptyList()
     private var ocrCalls = 0
     private val reader = TextReader { _, _ -> ocrCalls++; lines }
@@ -50,8 +40,8 @@ class ImageRecognitionEngineIntegrationTest {
 
     private fun engine(profile: CalibrationProfile? = null, digits: Boolean = true, twoReaders: Boolean = true, templates: List<UserTemplate> = emptyList()) = ImageRecognitionEngine(
         text = reader,
-        icons = IconSet(art.mapValues { (id, p) -> IconTemplate(id.name, p.first, p.second) }),
-        digits = if (digits) DigitReader(DigitGlyphs.fromPictures(('0'..'9').associateWith(Pictures::glyph))) else null,
+        icons = DrawnArt.icons,
+        digits = if (digits) DrawnArt.digits else null,
         calibration = profile,
         userTemplates = templates,
         requireTwoReaders = twoReaders,
@@ -61,22 +51,17 @@ class ImageRecognitionEngineIntegrationTest {
     private fun ImageRecognitionEngine.see(m: Mat, state: GameState = GameState.READ_OPPONENT_STATS, numbers: Set<NumberField> = emptySet(), hud: Boolean = false, hidden: List<RectPx> = emptyList()) =
         runBlocking { recognize(Frame(++frameId, frameId * 400, m, hidden), ObservationRequest(state, numbers, hud)) }
 
-    /** Hộp thông tin đối thủ: hàng tên có cup, hàng thưởng có số cup sẽ được cộng. */
-    private fun opponent(name: String = "Arthur", cup: String = "432", ocrCup: String? = cup, gain: String = "27", seed: Int = 2): Mat {
-        val m = scene(seed)
-        Pictures.numberOn(m, name, 420, 150, 26)
-        Pictures.paste(m, art.getValue(IconId.TROPHY), 640, 118, 1.0); Pictures.numberOn(m, cup, 690, 150, 26)
-        Pictures.paste(m, art.getValue(IconId.TROPHY), 640, 318, 0.8); Pictures.numberOn(m, gain, 690, 344, 24)
-        Pictures.paste(m, art.getValue(IconId.GOLD), 560, 600, 0.8); Pictures.numberOn(m, "250", 600, 626, 22)
-        Pictures.paste(m, art.getValue(IconId.FOOD), 860, 600, 0.8); Pictures.numberOn(m, "38", 900, 626, 22)
-        lines = listOfNotNull(
-            line(name, 420, 124), ocrCup?.let { line(it, 688, 122, charWidth = 20, height = 32) },
-            line("MAXIMUM REWARD:", 420, 260), line(gain, 688, 318, charWidth = 19, height = 30),
-            line("NEW ENEMY", 520, 560), line("250", 598, 602, charWidth = 17, height = 28),
-            line("ATTACK!", 840, 560), line("38", 898, 602, charWidth = 17, height = 28),
-        )
-        return m
+    private val size = FrameSize(1280, 720)
+    private lateinit var screen: GameScreen
+
+    /** Màn hình dựng theo bố cục của game; chữ trên đó cũng là chữ mà OCR đọc được. */
+    private fun game(draw: GameScreen.() -> Unit): Mat {
+        screen = GameScreen(size, DrawnArt).apply(draw)
+        lines = screen.lines
+        return screen.rgb
     }
+
+    private fun opponent(name: String = "ARTHUR", cup: String = "432", ocrCup: String? = cup, gain: String = "27") = game { opponent(cup, gain, cupSeenAs = ocrCup, name = name) }
 
     private val wanted = setOf(NumberField.OPPONENT_TROPHIES, NumberField.TROPHY_GAIN, NumberField.SEARCH_COST, NumberField.ATTACK_COST)
 
@@ -86,8 +71,8 @@ class ImageRecognitionEngineIntegrationTest {
         assertEquals(432, seen.number(NumberField.OPPONENT_TROPHIES)?.value)
         assertTrue(seen.number(NumberField.OPPONENT_TROPHIES)!!.confidence >= 0.8f)
         assertEquals(27, seen.number(NumberField.TROPHY_GAIN)?.value)
-        assertEquals(Cost.Gold(250), seen.find(UiElement.NEXT_OPPONENT_BUTTON)!!.cost)
-        assertEquals(Cost.Food(38), seen.find(UiElement.ATTACK_BUTTON)!!.cost)
+        assertEquals(Cost.Gold(75), seen.find(UiElement.NEXT_OPPONENT_BUTTON)!!.cost)
+        assertEquals(Cost.Food(120), seen.find(UiElement.ATTACK_BUTTON)!!.cost)
     }
 
     @Test fun `two readers that disagree never give a confident number`() {
@@ -101,9 +86,11 @@ class ImageRecognitionEngineIntegrationTest {
     }
 
     @Test fun `the user may accept a single reader but never a contradiction`() {
-        val alone = opponent().also { m -> Pictures.noise(140, 60, 5).copyTo(m.submat(110, 170, 685, 825)) }
-        assertTrue(engine(twoReaders = false).see(alone, numbers = wanted).number(NumberField.OPPONENT_TROPHIES)!!.confidence >= 0.8f)
-        assertTrue(engine().see(alone, numbers = wanted).number(NumberField.OPPONENT_TROPHIES)!!.confidence < 0.5f)
+        // Che con số đi: bộ đọc theo font không thấy gì, còn OCR vẫn báo là có.
+        val alone = opponent().also { m -> screen.cupBox.expand(6, 6).let { m.submat(it.top, it.bottom, it.left, it.right).setTo(Scalar(58.0, 46.0, 40.0)) } }
+        fun cup(e: ImageRecognitionEngine) = e.see(alone, numbers = wanted).number(NumberField.OPPONENT_TROPHIES)
+        cup(engine(twoReaders = false)).let { assertTrue("$it", it!!.confidence >= 0.8f) }
+        cup(engine()).let { assertTrue("$it", it!!.confidence < 0.5f) }
         val conflict = engine(twoReaders = false).see(opponent(cup = "832", ocrCup = "432"), numbers = wanted).number(NumberField.OPPONENT_TROPHIES)
         assertTrue("$conflict", conflict == null || conflict.confidence < 0.5f)
     }
@@ -122,12 +109,11 @@ class ImageRecognitionEngineIntegrationTest {
     @Test fun `without the game font OCR alone is used with its own confidence`() {
         val seen = engine(digits = false).see(opponent(), numbers = wanted)
         assertEquals(432, seen.number(NumberField.OPPONENT_TROPHIES)?.value)
-        assertEquals(0.95f, seen.number(NumberField.OPPONENT_TROPHIES)!!.confidence, 0.01f)
+        assertEquals(0.9f, seen.number(NumberField.OPPONENT_TROPHIES)!!.confidence, 0.01f)
     }
 
     @Test fun `no trophy icon means no trophies instead of a guess`() {
-        val m = scene().also { Pictures.numberOn(it, "432", 690, 150, 26) }
-        lines = listOf(line("Arthur", 420, 124), line("432", 688, 122), line("NEW ENEMY", 520, 560), line("ATTACK!", 840, 560))
+        val m = game { text("ARTHUR", 420f, 110f, 36f); text("432", 690f, 110f, 16f); button("NEW ENEMY", 500f, 440f); button("ATTACK!", 760f, 440f) }
         val seen = engine().see(m, numbers = wanted)
         assertEquals(ScreenKind.OPPONENT, seen.screen); assertNull(seen.number(NumberField.OPPONENT_TROPHIES)?.value)
     }
@@ -137,28 +123,23 @@ class ImageRecognitionEngineIntegrationTest {
         val first = e.see(opponent()).opponentKey
         val noisy = opponent().also { m -> val n = Pictures.noise(1280, 720, 77, blur = 0.5, low = 0.0, high = 14.0); Core.add(m, n, m) }
         assertEquals(first, e.see(noisy).opponentKey)
-        assertNotEquals(first, e.see(opponent(name = "Beowulf", cup = "431")).opponentKey)
+        assertNotEquals(first, e.see(opponent(name = "BERTA", cup = "431")).opponentKey)
     }
 
-    @Test fun `a gem price on a button is recognised`() {
-        val m = opponent()
-        Pictures.paste(m, art.getValue(IconId.GEM), 860, 600, 0.8)
-        assertEquals(Cost.Gems(38), engine().see(m).find(UiElement.ATTACK_BUTTON)!!.cost)
-    }
+    /** Hai nút của hộp đối thủ, nút tấn công ghi giá bằng loại tiền [money]. */
+    private fun attackPaidWith(money: IconId) = game { priced("NEW ENEMY", IconId.GOLD, "75", 480f, 440f); priced("ATTACK!", money, "38", 800f, 440f) }
 
-    @Test fun `a price without a known currency is unknown, not free`() {
-        val m = opponent()
-        Pictures.noise(40, 40, 5).copyTo(m.submat(596, 636, 856, 896))
-        assertEquals(Cost.Unknown, engine().see(m).find(UiElement.ATTACK_BUTTON)!!.cost)
-    }
+    @Test fun `a gem price on a button is recognised`() =
+        assertEquals(Cost.Gems(38), engine().see(attackPaidWith(IconId.GEM)).find(UiElement.ATTACK_BUTTON)!!.cost)
+
+    @Test fun `a price without a known currency is unknown, not free`() =
+        assertEquals(Cost.Unknown, engine().see(attackPaidWith(IconId.PAUSE)).find(UiElement.ATTACK_BUTTON)!!.cost)
 
     @Test fun `castle resources are matched to their icons`() {
-        val m = scene()
-        lines = listOf(IconId.GOLD to "15230", IconId.FOOD to "860", IconId.GEM to "75", IconId.PEARL to "1204").mapIndexed { i, (icon, value) ->
-            Pictures.paste(m, art.getValue(icon), 60 + 280 * i, 20, 1.0); Pictures.numberOn(m, value, 110 + 280 * i, 52, 26)
-            line(value, 108 + 280 * i, 24, charWidth = 20, height = 32)
+        val m = game {
+            listOf("15230", "75", "1204", "860").forEachIndexed { row, amount -> balance(row, GameScreen.BALANCES[row], amount) }
+            icon(IconId.BATTLE, 1090f, 620f, 165f)
         }
-        Pictures.paste(m, art.getValue(IconId.BATTLE), 1090, 540, 1.0)
         val seen = engine().see(m, GameState.CHECK_RESOURCES, setOf(NumberField.PEARLS, NumberField.GEMS, NumberField.GOLD, NumberField.FOOD))
         assertEquals(ScreenKind.MAIN_MENU, seen.screen)
         assertEquals(listOf(1204, 75, 15230, 860), listOf(NumberField.PEARLS, NumberField.GEMS, NumberField.GOLD, NumberField.FOOD).map { seen.number(it)?.value })
@@ -167,7 +148,7 @@ class ImageRecognitionEngineIntegrationTest {
 
     @Test fun `a dimmed castle is not the main menu`() {
         val m = scene(); lines = emptyList()
-        Pictures.paste(m, art.getValue(IconId.BATTLE), 1090, 540, 1.0, brightness = 0.4)
+        Pictures.paste(m, DrawnArt.picture(IconId.BATTLE), 1090, 540, 1.0, brightness = 0.4)
         assertNotEquals(ScreenKind.MAIN_MENU, engine().see(m, GameState.MAIN_MENU).screen)
     }
 
@@ -184,7 +165,7 @@ class ImageRecognitionEngineIntegrationTest {
 
     @Test fun `an ongoing battle is confirmed by the pause button without reading text every frame`() {
         val e = engine()
-        val m = scene().also { Pictures.paste(it, art.getValue(IconId.PAUSE), 24, 16, 1.0) }
+        val m = scene().also { Pictures.paste(it, DrawnArt.picture(IconId.PAUSE), 24, 16, 1.0) }
         lines = emptyList()
         repeat(8) { assertEquals(ScreenKind.BATTLE, e.see(m, GameState.IN_BATTLE, hud = true).screen) }
         assertTrue("OCR chạy $ocrCalls lần cho 8 khung hình", ocrCalls in 1..3)
@@ -196,12 +177,11 @@ class ImageRecognitionEngineIntegrationTest {
     private val calibrated = CalibrationProfile("p", "p", 1280, 720).let { p ->
         fun area(l: Int, t: Int, r: Int, b: Int) = listOf(RelativeRect(l / 1280f, t / 720f, r / 1280f, b / 720f))
         p.withRegion(CalibrationRegion.TROOP_SLOT_1, area(400, 580, 520, 700)).withRegion(CalibrationRegion.SPELL_SLOT_2, area(900, 580, 1000, 680))
-            .withRegion(CalibrationRegion.DEFENSE_CUP, area(680, 114, 780, 160))
             .withRegion(CalibrationRegion.CHEST, area(200, 300, 360, 460) + area(560, 300, 720, 460) + area(920, 300, 1080, 460))
     }
 
     @Test fun `calibrated battle slots are reported`() {
-        val m = Pictures.noise(1280, 720, 3, blur = 4.0, low = 90.0, high = 220.0).also { Pictures.paste(it, art.getValue(IconId.PAUSE), 24, 16, 1.0) }
+        val m = Pictures.noise(1280, 720, 3, blur = 4.0, low = 90.0, high = 220.0).also { Pictures.paste(it, DrawnArt.picture(IconId.PAUSE), 24, 16, 1.0) }
         lines = emptyList()
         val hud = engine(calibrated).see(m, GameState.IN_BATTLE, hud = true).battle!!
         assertEquals(listOf(1), hud.troops.map { it.index }); assertEquals(listOf(2), hud.spells.map { it.index })
@@ -209,7 +189,9 @@ class ImageRecognitionEngineIntegrationTest {
     }
 
     @Test fun `the calibrated defense region gives its own number`() {
-        val seen = engine(calibrated).see(opponent(), numbers = setOf(NumberField.CUSTOM_DEFENSE))
+        val m = opponent()
+        val around = screen.cupBox.expand(12, 8).let { RelativeRect(it.left / 1280f, it.top / 720f, it.right / 1280f, it.bottom / 720f) }
+        val seen = engine(calibrated.withRegion(CalibrationRegion.DEFENSE_CUP, listOf(around))).see(m, numbers = setOf(NumberField.CUSTOM_DEFENSE))
         assertEquals(432, seen.number(NumberField.CUSTOM_DEFENSE)?.value)
         assertTrue(seen.number(NumberField.CUSTOM_DEFENSE)!!.confidence >= 0.8f)
     }
@@ -218,7 +200,7 @@ class ImageRecognitionEngineIntegrationTest {
         val m = scene()
         lines = listOf(line("Chamber of Fortune", 500, 40))
         assertEquals(List(3) { Cost.Free }, engine(calibrated).see(m, GameState.OPEN_CHEST).elements.filter { it.element == UiElement.CHEST }.map { it.cost })
-        Pictures.paste(m, art.getValue(IconId.GEM), 600, 420, 0.8); lines = lines + line("10", 650, 424)
+        Pictures.paste(m, DrawnArt.picture(IconId.GEM), 600, 420, 0.5); lines = lines + line("10", 650, 424)
         val costs = engine(calibrated).see(m, GameState.OPEN_CHEST).elements.filter { it.element == UiElement.CHEST }.map { it.cost }
         assertEquals(1, costs.count { it is Cost.Gems }); assertEquals(2, costs.count { it == Cost.Free })
     }

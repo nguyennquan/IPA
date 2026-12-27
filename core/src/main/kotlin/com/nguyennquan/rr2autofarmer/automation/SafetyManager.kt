@@ -49,7 +49,8 @@ sealed interface TapDecision {
  */
 class SafetyManager(private val settings: FarmSettings) {
 
-    private class Rule(val states: Set<GameState>, val screens: Set<ScreenKind>, val pays: (Cost) -> Boolean = { false })
+    /** [pays] là loại tiền nút được phép tốn; nút có [pays] luôn ghi giá, nên không thấy giá thì phải nhìn lại. */
+    private class Rule(val states: Set<GameState>, val screens: Set<ScreenKind>, val pays: ((Cost) -> Boolean)? = null)
 
     fun authorizeTap(state: GameState, screen: ScreenKind, target: DetectedElement): TapDecision {
         fun deny(reason: DenyReason) = TapDecision.Denied(reason)
@@ -62,7 +63,8 @@ class SafetyManager(private val settings: FarmSettings) {
         return when {
             state !in rule.states -> deny(DenyReason.ELEMENT_NOT_ALLOWED)
             screen !in rule.screens -> deny(DenyReason.WRONG_SCREEN)
-            target.cost != Cost.None && target.cost != Cost.Free && !rule.pays(target.cost) -> deny(DenyReason.COST_NOT_ALLOWED)
+            target.cost == Cost.None && rule.pays != null -> deny(DenyReason.UNKNOWN_COST)
+            target.cost != Cost.None && target.cost != Cost.Free && rule.pays?.invoke(target.cost) != true -> deny(DenyReason.COST_NOT_ALLOWED)
             target.confidence < settings.confidenceThreshold -> deny(DenyReason.LOW_CONFIDENCE)
             !target.enabled -> deny(DenyReason.DISABLED)
             else -> TapDecision.Allowed

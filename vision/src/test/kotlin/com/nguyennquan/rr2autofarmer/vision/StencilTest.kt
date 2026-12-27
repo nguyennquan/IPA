@@ -8,6 +8,7 @@ import org.junit.Test
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Point
 import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.core.Size
@@ -45,7 +46,7 @@ class StencilTest {
 
     @Test fun `a mask made of a thin ring is respected`() {
         val template = small(icon.first, 24.0, Imgproc.INTER_AREA); val ring = Mat.zeros(24, 24, CvType.CV_8UC1)
-        Imgproc.circle(ring, org.opencv.core.Point(12.0, 12.0), 10, Scalar(255.0), 3)
+        Imgproc.circle(ring, Point(12.0, 12.0), 10, Scalar(255.0), 3)
         compare(Pictures.noise(60, 50, seed = 9), template, ring)
     }
 
@@ -83,18 +84,30 @@ class StencilTest {
         for (c in 0..2) assertEquals(expected[c], mean[c], 0.6)
     }
 
-    /** Icon tìm thô chỉ rộng khoảng 12 pixel nên lệch một pixel đã mất nhiều điểm. */
-    @Test fun `no place is missed at any offset and the score is the true peak`() {
-        val stencil = Stencil.of(gray(small(icon.first, 12.0, Imgproc.INTER_AREA)), small(icon.second, 12.0, Imgproc.INTER_NEAREST))!!
-        for (dy in 0..2) for (dx in 0..2) for (shift in listOf(0.0, 0.5)) {
-            val frame = Pictures.noise(640, 360, seed = 11 + dx)
-            Pictures.paste(frame, icon, 200 + 4 * dx, 120 + 4 * dy, 1.0)
-            val reduced = Mat()
-            Imgproc.resize(gray(frame).submat((shift * 4).toInt(), 360, (shift * 4).toInt(), 640), reduced, Size(160.0, 90.0), 0.0, 0.0, Imgproc.INTER_AREA)
-            val picture = Picture.of(reduced)
-            val everywhere = (0..90 - 12).flatMap { y -> (0..160 - 12).map { x -> Stencil.Place(x, y, stencil.scoreAt(picture, x, y)) } }.maxBy { it.score }
-            val found = stencil.places(picture, limit = 3, minScore = 0.45f)
-            assertEquals("lệch ($dx, $dy), $shift", everywhere, found.first())
+    /** Nút có viền mảnh và nét mảnh, như nút tạm dừng: chỉ lệch một pixel là gần như không còn giống. */
+    private val thin = Mat(96, 96, CvType.CV_8UC3, Scalar(40.0, 80.0, 140.0)).let { image ->
+        Imgproc.rectangle(image, Point(2.0, 2.0), Point(93.0, 93.0), Scalar(235.0, 190.0, 90.0), 5)
+        for (x in listOf(30.0, 58.0)) Imgproc.rectangle(image, Point(x, 24.0), Point(x + 8, 72.0), Scalar(245.0, 245.0, 245.0), -1)
+        image to Mat(96, 96, CvType.CV_8UC1, Scalar(255.0))
+    }
+
+    private fun everyPlace(stencil: Stencil, picture: Picture) =
+        (0..picture.height - stencil.height).flatMap { y -> (0..picture.width - stencil.width).map { x -> Stencil.Place(x, y, stencil.scoreAt(picture, x, y)) } }
+
+    @Test fun `the best place is never missed, wherever the icon stands between two pixels`() {
+        for ((name, drawn) in mapOf("đặc" to icon, "mảnh" to thin)) for (side in listOf(12.0, 40.0)) {
+            val factor = side / drawn.first.cols()
+            val shape = Stencil.of(small(drawn.first, side, Imgproc.INTER_AREA), small(drawn.second, side, Imgproc.INTER_NEAREST))!!
+            for (step in 0..7) {
+                val frame = Pictures.noise(400, 300, seed = 11 + step)
+                Pictures.paste(frame, drawn, 90 + step * 3, 70 + step * 5, 1.0)
+                val reduced = Mat()
+                Imgproc.resize(frame, reduced, Size(Math.round(400 * factor).toDouble(), Math.round(300 * factor).toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+                val picture = Picture.of(reduced)
+                val best = everyPlace(shape, picture).maxBy { it.score }
+                assertEquals("icon $name rộng $side, lượt $step", best, shape.places(picture, limit = 3, minScore = 0.45f).firstOrNull())
+                assertEquals("icon $name rộng $side, lượt $step", best, shape.closest(picture))
+            }
         }
     }
 }

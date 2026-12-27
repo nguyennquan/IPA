@@ -45,6 +45,7 @@ class RecognitionTest {
         }
 
         val total get() = correct + unsure + wrong
+        val misses get() = unsure + wrong
         val percent get() = 100.0 * correct / total
         override fun toString() = "$name: $total lượt, đúng $correct (${"%.1f".format(percent)}%), chưa chắc $unsure, sai mà chắc $wrong" + mistakes.groupingBy { it }.eachCount().entries.joinToString("") { (what, times) -> "\n  $what (x$times)" }
     }
@@ -52,7 +53,7 @@ class RecognitionTest {
     @After fun restore() = Phone.restoreDisplay()
 
     @Test fun knowsEveryScreenAtEverySize() {
-        val screens = Score("Màn hình"); val balances = Score("Số dư ở lâu đài"); val times = ArrayList<String>(); val byScene = LinkedHashMap<Scene, ArrayList<Long>>()
+        val screens = Score("Màn hình"); val balances = Score("Số dư ở lâu đài"); val slots = Score("Số ô quân và ô phép"); val times = ArrayList<String>(); val byScene = LinkedHashMap<Scene, ArrayList<Long>>()
         val raw = ArrayList<String>()
         rig.start(FarmCommand.PROBE)
         for ((long, short) in SIZES) {
@@ -60,7 +61,8 @@ class RecognitionTest {
             val took = ArrayList<Long>()
             for (scene in Scene.entries - Scene.TOUCHPAD) {
                 show(scene)
-                raw += "${long}x$short $scene" + rawText()
+                val words = "${long}x$short $scene" + rawText()
+                val missesBefore = screens.misses + balances.misses
                 repeat(READINGS) {
                     val reading = next(long, short)
                     val seen = reading.observation
@@ -70,16 +72,19 @@ class RecognitionTest {
                     // UNKNOWN nghĩa là bộ nhận diện không nhận bừa: với màn hình lạ đó là câu trả lời đúng.
                     val kind = seen.screen.takeUnless { it == ScreenKind.UNKNOWN && scene.expected != ScreenKind.UNKNOWN }
                     screens.add(scene.expected, kind, kind == ScreenKind.UNKNOWN || seen.screenConfidence >= sure, where)
+                    if (scene == Scene.BATTLE) slots.add(SLOTS, seen.battle?.let { it.troops.size + it.spells.size }, true, where)
                     if (scene == Scene.CASTLE) for ((field, value) in BALANCES) seen.numbers[field].let { balances.add(value, it?.value, (it?.confidence ?: 0f) >= sure, "$where $field") }
                 }
+                if (screens.misses + balances.misses > missesBefore) raw += words
             }
             times += "${long}x$short: ${took.summary()}"
         }
         times += byScene.map { (scene, took) -> "$scene: ${took.summary()}" }
         Evidence.write("chu-tren-man-hinh.txt", raw.joinToString("\n"))
-        Evidence.write("nhan-dien-man-hinh.txt", listOf(screens, balances).joinToString("\n") + "\nThời gian một lượt:\n" + times.joinToString("\n"))
+        Evidence.write("nhan-dien-man-hinh.txt", listOf(screens, balances, slots).joinToString("\n") + "\nThời gian một lượt:\n" + times.joinToString("\n"))
         assertEquals("$screens", 0, screens.wrong); assertEquals("$balances", 0, balances.wrong)
-        assertTrue("$screens", screens.percent >= 95); assertTrue("$balances", balances.percent >= 90)
+        assertTrue("$screens", screens.percent >= 95); assertTrue("$balances", balances.percent >= 95)
+        assertTrue("$slots", slots.percent >= 95)
     }
 
     @Test fun neverMisreadsAnOpponent() {
@@ -89,7 +94,8 @@ class RecognitionTest {
             Phone.resize(long, short)
             for (cup in CUPS) {
                 show(Scene.OPPONENT) { putIntArray("cups", intArrayOf(cup)) }
-                raw += "${long}x$short OPPONENT $cup" + rawText()
+                val words = "${long}x$short OPPONENT $cup" + rawText()
+                val missesBefore = cups.misses + prices.misses
                 repeat(READINGS) {
                     val seen = next(long, short).observation.numbers
                     fun Score.check(field: NumberField, expected: Int) = add(expected, seen[field]?.value, (seen[field]?.confidence ?: 0f) >= sure, "${long}x$short cup $cup $field")
@@ -97,12 +103,13 @@ class RecognitionTest {
                     prices.check(NumberField.SEARCH_COST, Simulator.SEARCH_PRICE)
                     prices.check(NumberField.ATTACK_COST, Simulator.ATTACK_PRICE)
                 }
+                if (cups.misses + prices.misses > missesBefore) raw += words
             }
         }
         Evidence.write("chu-tren-doi-thu.txt", raw.joinToString("\n"))
         Evidence.write("nhan-dien-doi-thu.txt", listOf(cups, prices).joinToString("\n"))
         assertEquals("$cups", 0, cups.wrong); assertEquals("$prices", 0, prices.wrong)
-        assertTrue("$cups", cups.percent >= 90)
+        assertTrue("$cups", cups.percent >= 95); assertTrue("$prices", prices.percent >= 95)
     }
 
     /** Màn hình đứng yên đủ lâu để đo; mọi thứ tự chuyển đều được giãn ra. */
@@ -111,7 +118,10 @@ class RecognitionTest {
         newerThan = rig.app.now() + SETTLE_MS
     }
 
-    /** Nguyên văn kết quả ML Kit: mỗi từ kèm điểm tin cậy và khung chữ, để tái hiện được một lần đọc hỏng trên JVM. */
+    /**
+     * Nguyên văn kết quả ML Kit: mỗi từ kèm điểm tin cậy và khung chữ, để tái hiện được một lần đọc hỏng trên JVM.
+     * Chỉ được ghi lại cho những màn hình có lượt chưa đạt.
+     */
     private fun rawText(): String {
         SystemClock.sleep(SETTLE_MS)
         val lines = runBlocking { rig.app.capture.withFrame(rig.app.now()) { rig.app.text.read(it.rgb, RectPx(0, 0, it.size.width, it.size.height)) } }.orEmpty()
@@ -131,6 +141,9 @@ class RecognitionTest {
 
     private companion object {
         const val READINGS = 3
+
+        /** Trình mô phỏng luôn vẽ ba ô quân và ba ô phép. */
+        const val SLOTS = 6
         const val SETTLE_MS = 600L
         val SIZES = listOf(1280 to 720, 1600 to 900, 1920 to 1080, 2340 to 1080, 2400 to 1080, 2560 to 1440)
         val CUPS = listOf(0, 7, 77, 120, 430, 499, 500, 501, 980, 1250, 2875, 3961, 10450)

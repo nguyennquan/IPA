@@ -259,8 +259,9 @@ class AutomationEngine(
         statistics.actionBlocked()
         write(LogLevel.WARNING, message)
         when (reason) {
-            DenyReason.PREMIUM_COST, DenyReason.UNKNOWN_COST, DenyReason.COST_NOT_ALLOWED, DenyReason.FORBIDDEN_ELEMENT ->
-                halt(HaltCause.UNSAFE_BUTTON, message, resumable = true)
+            DenyReason.PREMIUM_COST, DenyReason.COST_NOT_ALLOWED, DenyReason.FORBIDDEN_ELEMENT -> halt(HaltCause.UNSAFE_BUTTON, message, resumable = true)
+            // Một khung hình mờ hoặc đang chuyển cảnh cũng làm giá không rõ, nên đọc lại vài lần rồi mới dừng.
+            DenyReason.UNKNOWN_COST -> if (machine.countRetry() > settings.maximumRecognitionRetries) halt(HaltCause.UNSAFE_BUTTON, message, resumable = true) else delay(RETRY_MS)
             else -> retry(current, reason.label)
         }
     }

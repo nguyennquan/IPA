@@ -1,5 +1,6 @@
 package com.nguyennquan.rr2autofarmer.ocr
 
+import com.nguyennquan.rr2autofarmer.core.GameUiScale
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.navigation.CupTextParser
@@ -20,15 +21,43 @@ fun interface TextReader {
  * Cùng kết quả thì tin cậy cao; mâu thuẫn hoặc chỉ một bên đọc được thì độ tin cậy bị hạ xuống dưới mọi ngưỡng cho phép,
  * vì đọc sai một chữ số ở đây có thể khiến app tấn công nhầm đối thủ.
  */
-internal class NumberReader(private val digits: DigitReader?, private val requireTwoReaders: Boolean) {
+internal class NumberReader(private val text: TextReader, private val digits: DigitReader?, private val requireTwoReaders: Boolean) {
+    /** Kết quả của hai cách đọc trên cùng một chỗ. */
+    private class Look(val token: TextWord?, val font: DigitReading?) {
+        val fromText = token?.let { CupTextParser.parse(it.text) }
+        val fromFont = font?.text?.let(CupTextParser::parse)
+        val agrees get() = fromText != null && fromText == fromFont
+    }
 
     /**
      * Số nằm trong [area]; nếu có nhiều số thì lấy số gần [near] nhất. [icon] là icon đứng cạnh con số, nếu đã biết.
      * [strict] bật luật "phải đủ hai bộ đọc" cho những con số quyết định có tấn công hay không.
      */
-    fun read(scene: Scene, area: RectPx, near: PointPx = area.center, icon: RectPx? = null, strict: Boolean = false): NumberReading? {
-        val token = numberTokens(scene, area).minByOrNull { hypot(it.bounds.center.x - near.x, (it.bounds.center.y - near.y) * 2) }
-        return combine(token, digits?.let { readDigits(it, scene, area, token, icon) }, strict && requireTwoReaders)
+    suspend fun read(scene: Scene, area: RectPx, near: PointPx = area.center, icon: RectPx? = null, strict: Boolean = false): NumberReading? {
+        val zone = area.clampTo(scene.frame.size)
+        val glance = look(scene, scene.lines, zone, near, icon)
+        if (glance.agrees || digits == null && glance.token != null) return combine(glance, strict)
+        // OCR đọc cả màn hình một lượt nên dễ sai với chữ nhỏ và chữ dính icon: đọc lại riêng phần bên cạnh icon.
+        val spot = if (icon == null) zone else zone.beside(icon, near = zone.center)
+        val closer = look(scene, text.read(scene.frame.rgb, spot), zone, near, icon)
+        return combine(if (closer.agrees || glance.token == null) closer else glance, strict)
+    }
+
+    private fun look(scene: Scene, lines: List<TextLine>, zone: RectPx, near: PointPx, icon: RectPx?): Look {
+        val token = numberTokens(lines, zone).filter { icon == null || !icon.contains(it.bounds.center) }
+            .minByOrNull { hypot(it.bounds.center.x - near.x, (it.bounds.center.y - near.y) * 2) }
+        return Look(token, digits?.let { readDigits(it, scene, zone, token, icon) })
+    }
+
+    /** Phần của vùng này nằm ở phía [near] của [icon]. */
+    private fun RectPx.beside(icon: RectPx, near: PointPx) =
+        if (icon.center.x < near.x) copy(left = maxOf(left, icon.right + 1)) else copy(right = minOf(right, icon.left - 1))
+
+    /** Trong [area] có chữ số nào không, kể cả khi OCR đọc nó lẫn với ký tự khác hoặc bỏ sót. */
+    fun anyDigit(scene: Scene, area: RectPx): Boolean {
+        if (scene.words.any { word -> area.contains(word.bounds.center) && word.text.any(Char::isDigit) }) return true
+        val seen = digits?.read(scene.frame.rgb, area) ?: return false
+        return seen.confidence >= VISIBLE && seen.bounds.height >= SMALLEST_PRICE * GameUiScale.pixelsPerUnit(scene.frame.size)
     }
 
     /** Cửa sổ rộng hơn khung chữ OCR để thấy được chữ số mà OCR bỏ sót, nhưng dừng ở mép icon. */
@@ -43,8 +72,10 @@ internal class NumberReader(private val digits: DigitReader?, private val requir
         return reader.read(scene.frame.rgb, RectPx(left, wide.top, right, wide.bottom), focus, closedLeft = iconOnLeft && left > wide.left, closedRight = iconOnRight && right < wide.right)
     }
 
+    fun numberTokens(scene: Scene, area: RectPx): List<TextWord> = numberTokens(scene.lines, area)
+
     /** Các số OCR đọc được có tâm nằm trong [area]; "1 250" bị tách thành hai từ được ghép lại. */
-    fun numberTokens(scene: Scene, area: RectPx): List<TextWord> = scene.lines.flatMap { line ->
+    private fun numberTokens(lines: List<TextLine>, area: RectPx): List<TextWord> = lines.flatMap { line ->
         val merged = ArrayList<TextWord>()
         for (word in line.words) {
             val last = merged.lastOrNull()
@@ -55,18 +86,17 @@ internal class NumberReader(private val digits: DigitReader?, private val requir
         merged
     }.filter { area.contains(it.bounds.center) && CupTextParser.parse(it.text) != null }
 
-    private fun combine(token: TextWord?, digit: DigitReading?, strict: Boolean): NumberReading? {
-        val fromText = token?.let { CupTextParser.parse(it.text) }
-        val fromFont = digit?.text?.let(CupTextParser::parse)
+    private fun combine(look: Look, strict: Boolean): NumberReading? {
+        val token = look.token; val font = look.font
+        val fromText = look.fromText; val fromFont = look.fromFont
+        val alone = if (strict && requireTwoReaders) ALONE else 1f
         return when {
             fromText == null && fromFont == null -> null
             digits == null -> NumberReading(fromText, token!!.confidence, token.text)
-            fromText != null && fromText == fromFont ->
-                NumberReading(fromText, 1f - (1f - token.confidence) * (1f - digit.confidence), token.text)
-            fromText != null && fromFont != null ->
-                NumberReading(fromText, minOf(token.confidence, digit.confidence) * CONFLICT, "${token.text} ≠ ${digit.text}")
-            fromText != null -> NumberReading(fromText, token!!.confidence * if (strict) ALONE else 1f, token.text)
-            else -> NumberReading(fromFont, digit!!.confidence * if (strict) ALONE else 1f, digit.text)
+            look.agrees -> NumberReading(fromText, 1f - (1f - token!!.confidence) * (1f - font!!.confidence), token.text)
+            fromText != null && fromFont != null -> NumberReading(fromText, minOf(token!!.confidence, font!!.confidence) * CONFLICT, "${token.text} ≠ ${font.text}")
+            fromText != null -> NumberReading(fromText, token!!.confidence * alone, token.text)
+            else -> NumberReading(fromFont, font!!.confidence * alone, font.text)
         }
     }
 
@@ -74,6 +104,12 @@ internal class NumberReader(private val digits: DigitReader?, private val requir
         // Cả hai hệ số đều giữ kết quả dưới 0,5, ngưỡng thấp nhất người dùng đặt được.
         const val ALONE = 0.5f
         const val CONFLICT = 0.4f
+
+        /** Từ mức này thì hình trong ảnh đã đủ giống chữ số để không thể coi là nút không ghi giá. */
+        const val VISIBLE = 0.5f
+
+        /** Con số nhỏ nhất game ghi giá cao 18,5 đơn vị UI; hình nhỏ hơn nữa là hoa văn của nền. */
+        const val SMALLEST_PRICE = 16
     }
 }
 

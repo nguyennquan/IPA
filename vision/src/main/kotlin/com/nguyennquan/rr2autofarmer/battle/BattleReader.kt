@@ -10,8 +10,12 @@ import com.nguyennquan.rr2autofarmer.vision.IconSet
 import com.nguyennquan.rr2autofarmer.vision.SlotState
 
 /** Đọc HUD trong trận. Vị trí ô lấy từ calibration nếu có, nếu không thì tự tìm bằng khung nút ở đầu trận. */
-internal class BattleReader(icons: IconSet, private val digits: DigitReader?, private val calibration: CalibrationProfile?) : AutoCloseable {
-    private val locator = SlotLocator(icons)
+internal class BattleReader(
+    icons: IconSet,
+    private val digits: DigitReader?,
+    private val calibration: CalibrationProfile?,
+    private val locator: SlotLocator = SlotLocator(icons),
+) : AutoCloseable {
     private val slots = SlotReader()
     private val motion = CameraMotionEstimator()
     private var layout = SlotLayout(emptyList(), emptyList())
@@ -53,7 +57,8 @@ internal class BattleReader(icons: IconSet, private val digits: DigitReader?, pr
             layout = SlotLayout(emptyList(), emptyList())
             return
         }
-        val found = locator.locate(frame.rgb)
+        val lastChance = searches == SEARCH_AT_MS.size && layout.size == 0
+        val found = locator.locate(frame.rgb, everySize = lastChance)
         if (found.size > layout.size) layout = SlotLayout(if (troops.isEmpty()) found.troops else emptyList(), if (spells.isEmpty()) found.spells else emptyList())
     }
 

@@ -50,6 +50,23 @@ Game tải thêm dữ liệu sau khi cài (gói lớn nhất khoảng 240 MB), n
 
 Vì không có chỉ số phòng thủ riêng, app buộc bạn tự chọn con số nào đóng vai trò đó. Chưa chọn thì app không tấn công. App không tự lấy tổng cup của đối thủ thay thế.
 
+## Bố cục giao diện
+
+Các số dưới đây đọc từ code vẽ giao diện trong `libkeengame.so`. Đơn vị là đơn vị giao diện của game, không phải pixel: ở 1280x720 một đơn vị là 1 pixel, ở 1920x1080 là 1,6875 pixel, ở 2560x1440 là 2,25 pixel.
+
+| Thành phần | Kích thước, cách vẽ |
+|---|---|
+| Chữ | Chữ hoa và chữ số cao bằng 0,84 lần cỡ font. Cỡ mặc định 16, chữ trên nút 20 |
+| Nút có giá | Cao 90, rộng 220 đến 300. Tên nút ở trên, bên dưới là biểu tượng tiền rộng 32 và con số cỡ 36 |
+| Nút Tấn công, nút đối thủ khác | **Luôn** hiện con số giá, kể cả khi giá bằng 0. Vì vậy app coi việc không thấy giá là "chưa đọc được", không phải miễn phí |
+| Thanh tài nguyên ở lâu đài | Bốn thanh 200x61 xếp dọc ở góc trên bên trái: vàng, đá quý, ngọc tím, thức ăn. Số cỡ 20 |
+| Hàng tên đối thủ | Biểu tượng cúp 40x40, ngay sau là cup của đối thủ, cỡ 16. Đây là con số nhỏ nhất app phải đọc |
+| Hàng phần thưởng | Biểu tượng cao 36, số cỡ 30, hoặc 24 khi có hơn ba phần thưởng |
+| Ô quân, ô phép | Khoảng 128, một số chế độ thu còn 0,8 lần |
+| Biểu tượng tiền | Vàng, đá quý và ngọc tím là ảnh động 16 đến 33 khung hình, thức ăn là ảnh tĩnh |
+
+Mức chắc chắn: **File**, riêng công thức cỡ chữ và tỷ lệ phóng còn được đối chiếu với màn hình thật. Trên hộp thoại mất kết nối của game ở 1280x720, chữ hoa của dòng thông báo cao 13 pixel (tính ra 13,4), chữ hoa trên nút cao 17 pixel (tính ra 16,8).
+
 ## App dựa vào điều gì của game
 
 | Điều app dùng | Khi game đổi thì sao |

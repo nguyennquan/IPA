@@ -19,23 +19,24 @@ import org.opencv.imgproc.Imgproc
 /** Ảnh mẫu lấy từ gói của trình mô phỏng, đúng như bản thật lấy icon và chữ số từ gói của game. */
 internal object SimulatorAssets {
     private const val PIXELS_PER_UNIT = 2
+    private const val SLOT = 128f
 
-    // Bề rộng tính bằng đơn vị UI, khớp với cỡ trình mô phỏng vẽ.
+    // Bề rộng tính bằng đơn vị UI, khớp với cỡ trình mô phỏng vẽ; icon tiền lấy cỡ trên nút, như `GameAssetLoader`.
     private val icons = mapOf(
         IconId.BATTLE to ("icon_battle" to 165f), IconId.PAUSE to ("icon_pause" to 80f), IconId.CLOSE to ("icon_close" to 49f),
         IconId.CROWN to ("icon_crown" to 70f), IconId.TROPHY to ("icon_trophy" to 40f),
-        IconId.PEARL to ("icon_pearl" to 44f), IconId.GEM to ("icon_gem" to 44f), IconId.GOLD to ("icon_gold" to 44f), IconId.FOOD to ("icon_food" to 44f),
+        IconId.PEARL to ("icon_pearl" to 32f), IconId.GEM to ("icon_gem" to 32f), IconId.GOLD to ("icon_gold" to 32f), IconId.FOOD to ("icon_food" to 32f),
     )
 
     fun load(context: Context): GameAssets {
         val game = context.createPackageContext(Simulator.PACKAGE, 0)
         fun icon(name: String, unitsWide: Float) = template(game, name, unitsWide)
-        fun frame(name: String) = icon(name, 96f).let { whole -> whole.rimOnly().also { whole.mask.release() } }
+        fun frame(name: String) = icon(name, SLOT).let { whole -> whole.rimOnly().also { whole.mask.release() } }
         val set = IconSet(
             icons = icons.mapValues { (_, drawn) -> icon(drawn.first, drawn.second) },
             troopFrames = listOf(frame("frame_troop")),
             spellFrames = listOf(frame("frame_spell")),
-            spells = mapOf(IconSet.HEAL to icon("spell_heal", 96f), "fire" to icon("spell_fire", 96f)),
+            spells = mapOf(IconSet.HEAL to icon("spell_heal", SLOT), "fire" to icon("spell_fire", SLOT)),
         )
         return GameAssets(set, DigitGlyphs.fromPictures(('0'..'9').associateWith(::digit)), emptyList())
     }

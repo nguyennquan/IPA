@@ -30,6 +30,8 @@ class CaptureTest {
 
     @Test fun followsRotationAndResolution() {
         rig.start(FarmCommand.PROBE)
+        // App tự đưa game ra trước ngay trước lượt nhận diện đầu tiên, nên phải đợi xong việc đó rồi mới mở màn hình khác.
+        awaitTrue("lượt nhận diện đầu tiên", 30) { rig.ui.probe != null }
         // App này xoay tự do nên dùng nó để xoay; game luôn nằm ngang.
         Phone.open(Phone.context.packageName)
         repeat(3) {

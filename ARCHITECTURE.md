@@ -90,7 +90,7 @@ Sơ đồ chỉ vẽ đường đi bình thường. Trong trận, `IN_BATTLE` đ
 
 ## Chọn đối thủ
 
-1. `OpponentReader` đọc con số bằng hai cách độc lập: OCR (ML Kit) và so khớp từng chữ số với font của chính game (`DigitReader`). Hai cách khác nhau thì độ tin cậy bị hạ xuống dưới mọi ngưỡng cho phép.
+1. `OpponentReader` đọc con số bằng hai cách độc lập: OCR (ML Kit) và so khớp từng chữ số với font của chính game (`DigitReader`). Khi hai cách chưa khớp, `NumberReader` phóng to riêng con số đó cho OCR đọc lại một lần. Vẫn khác nhau thì độ tin cậy bị hạ xuống dưới mọi ngưỡng cho phép.
 2. `OpponentValidator` chỉ kết luận khi nhiều khung hình khác nhau (mặc định 3) cùng cho một số.
 3. Kết luận có đúng ba loại: đánh, bỏ qua, đọc lại. Đọc lại quá số lần cho phép thì bỏ qua.
 
@@ -101,7 +101,8 @@ Không có đường nào biến "không đọc được" thành 0: kiểu dữ 
 `SafetyManager` là danh sách cho phép, không phải danh sách cấm. Một nút chỉ được nhấn khi có trong danh sách, đúng trạng thái, đúng màn hình, đúng loại chi phí, đủ tin cậy và đang sáng.
 
 - Giá bằng đá quý hoặc tiền thật: luôn bị từ chối.
-- Giá không đọc được: từ chối và tạm dừng.
+- Giá không đọc được: từ chối, nhìn lại vài khung hình, vẫn không đọc được thì tạm dừng.
+- Nút Tấn công và nút đối thủ khác luôn có giá trong game, nên không thấy giá được coi là không đọc được, không phải miễn phí.
 - Chỉ nút Tấn công được tốn thức ăn, chỉ nút đối thủ khác được tốn vàng.
 - Các nút cửa hàng, hồi sinh, thử lại bằng đá quý, mua không có trong danh sách.
 
@@ -111,10 +112,12 @@ Bốn thiết lập `AllowPremiumCurrencySpending`, `AllowPaidChest`, `AllowPaid
 
 1. `GameAssetLoader` đọc biểu tượng và font từ bản game đang cài, chỉ đọc. App không kèm asset nào của game.
 2. `GameUiScale` tính trước cỡ biểu tượng theo độ phân giải, cùng công thức với game, nên không phải dò nhiều tỷ lệ.
-3. `TemplateMatcher` so khớp có mask, từ thô đến tinh.
-4. `LabelFinder` tìm nhãn tiếng Anh và tiếng Việt trong kết quả OCR, chịu được lỗi nhỏ.
-5. `ScreenClassifier` kết hợp chữ và biểu tượng thành một trong các loại màn hình, kèm độ tin cậy.
-6. Vùng bị cửa sổ nổi che được đánh dấu là không nhìn thấy, không đoán.
+3. `TemplateMatcher` so khớp có mask, từ thô đến tinh. Điểm khớp do `Stencil` tính, bằng TM_CCOEFF_NORMED có mask của OpenCV (test cho sai khác dưới 0,0003) nhưng không đi qua biến đổi Fourier, nên nhanh hơn nhiều với biểu tượng nhỏ.
+4. Biểu tượng tiền là ảnh động, nên `GameAssetLoader` gộp mọi khung hình thành một mẫu: màu trung bình, trên phần mà khung hình nào cũng có.
+5. `TextScale` chọn cỡ ảnh đưa vào OCR theo đơn vị giao diện của game, để chữ nhỏ nhất vẫn đủ lớn ở mọi độ phân giải.
+6. `LabelFinder` tìm nhãn tiếng Anh và tiếng Việt trong kết quả OCR, chịu được lỗi nhỏ.
+7. `ScreenClassifier` kết hợp chữ và biểu tượng thành một trong các loại màn hình, kèm độ tin cậy.
+8. Vùng bị cửa sổ nổi che được đánh dấu là không nhìn thấy, không đoán.
 
 `Mat` tạm nằm trong `matScope` và được giải phóng ngay cả khi có exception.
 
@@ -127,7 +130,7 @@ Game không có auto battle, và app không có bản đồ. `HeroController` d�
 - `ScreenCaptureManager` giữ đúng một khung hình mới nhất trong `ImageReader`. Cạnh ngắn bị giới hạn ở 1080 pixel để tiết kiệm bộ nhớ.
 - `CaptureGeometry` đổi tọa độ khung hình sang tọa độ màn hình, kể cả khi hai cỡ khác nhau.
 - `FarmForegroundService` có kiểu `mediaProjection`. Mỗi lần bắt đầu cần một lần đồng ý mới của người dùng.
-- `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước.
+- `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước. Chỗ nằm ban đầu ở giữa mép trái, giữa thanh tài nguyên và các ô quân của game.
 
 ## Lưu trữ
 

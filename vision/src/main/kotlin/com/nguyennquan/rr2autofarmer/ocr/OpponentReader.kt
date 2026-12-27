@@ -34,7 +34,7 @@ internal class OpponentReader(private val finder: IconFinder, private val number
         lastFace = null
     }
 
-    fun read(scene: Scene, labels: List<LabelHit>): OpponentInfo {
+    suspend fun read(scene: Scene, labels: List<LabelHit>): OpponentInfo {
         val buttonsTop = labels.filter { it.text == GameText.NEW_ENEMY || it.text == GameText.ATTACK }.minOfOrNull { it.bounds.top } ?: scene.frame.size.height
         val rewardTop = labels.filter { it.text == GameText.MAXIMUM_REWARD }.minOfOrNull { it.bounds.top }
         val icons = finder.findAll(scene.frame, IconId.TROPHY, RectPx(0, 0, scene.frame.size.width, buttonsTop), limit = 4, expected = 2)
@@ -56,9 +56,10 @@ internal class OpponentReader(private val finder: IconFinder, private val number
         return OpponentInfo(found, identify(scene, above, rewardTop ?: buttonsTop))
     }
 
-    private fun beside(scene: Scene, icon: RectPx): NumberReading? {
-        val h = icon.height
-        val right = RectPx(icon.right, icon.top - h / 6, icon.right + h * 5, icon.bottom + h / 6).clampTo(scene.frame.size)
+    private suspend fun beside(scene: Scene, icon: RectPx): NumberReading? {
+        // Cúp cao 40 đi với số cỡ 16, nên vùng cao hơn icon sẽ làm con số nhỏ lẫn vào hàng trên hoặc hàng dưới.
+        val h = icon.height; val y = icon.center.y.toInt()
+        val right = RectPx(icon.right, y - h * 9 / 20, icon.right + h * 5, y + h * 9 / 20).clampTo(scene.frame.size)
         return numbers.read(scene, right, near = PointPx(icon.right.toFloat(), icon.center.y), icon = icon, strict = true)
     }
 

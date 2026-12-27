@@ -50,6 +50,42 @@ internal object Pictures {
         return image to mask
     }
 
+    /** Chiếc cúp hai quai. */
+    fun trophy(size: Int): Pair<Mat, Mat> {
+        val image = Mat.zeros(size, size, CvType.CV_8UC3)
+        val mask = Mat.zeros(size, size, CvType.CV_8UC1)
+        fun at(x: Double, y: Double) = Point(size * x, size * y)
+        for ((canvas, colour) in listOf(mask to Scalar(255.0), image to Scalar(225.0, 150.0, 45.0))) {
+            Imgproc.ellipse(canvas, at(0.5, 0.3), Size(size * 0.42, size * 0.2), 0.0, 0.0, 360.0, colour, size / 10)
+            Imgproc.fillConvexPoly(canvas, MatOfPoint(at(0.24, 0.08), at(0.76, 0.08), at(0.62, 0.6), at(0.38, 0.6)), colour)
+            Imgproc.rectangle(canvas, at(0.44, 0.55), at(0.56, 0.8), colour, -1)
+            Imgproc.rectangle(canvas, at(0.28, 0.8), at(0.72, 0.94), colour, -1)
+        }
+        Imgproc.line(image, at(0.34, 0.14), at(0.42, 0.52), Scalar(255.0, 235.0, 170.0), size / 12)
+        Imgproc.rectangle(image, at(0.28, 0.87), at(0.72, 0.94), Scalar(120.0, 65.0, 20.0), -1)
+        return image to mask
+    }
+
+    /** Đồng xu lóe sáng: hình không đổi, còn một vệt sáng trắng quét ngang qua giữa chừng [MOMENTS] khung hình. */
+    fun coin(size: Int, moment: Int): Pair<Mat, Mat> {
+        val image = Mat.zeros(size, size, CvType.CV_8UC3)
+        val mask = Mat.zeros(size, size, CvType.CV_8UC1)
+        val c = Point(size * 0.5, size * 0.5); val half = size * 0.45
+        Imgproc.ellipse(mask, c, Size(half * 0.9, half), 0.0, 0.0, 360.0, Scalar(255.0), -1)
+        Imgproc.ellipse(image, c, Size(half * 0.9, half), 0.0, 0.0, 360.0, Scalar(150.0, 90.0, 25.0), -1)
+        Imgproc.ellipse(image, c, Size(half * 0.72, half * 0.8), 0.0, 0.0, 360.0, Scalar(225.0, 175.0, 70.0), -1)
+        Imgproc.ellipse(image, Point(c.x, c.y - size * 0.1), Size(half * 0.3, half * 0.32), 0.0, 0.0, 360.0, Scalar(140.0, 80.0, 25.0), -1)
+        Imgproc.rectangle(image, Point(c.x - half * 0.4, c.y + half * 0.2), Point(c.x + half * 0.4, c.y + half * 0.45), Scalar(140.0, 80.0, 25.0), -1)
+        val glint = Mat.zeros(size, size, CvType.CV_8UC3)
+        val x = size * (moment - 3) / 9.0
+        Imgproc.line(glint, Point(x + size * 0.2, 0.0), Point(x - size * 0.2, size.toDouble()), Scalar(60.0, 70.0, 90.0), size / 2)
+        Imgproc.GaussianBlur(glint, glint, Size(0.0, 0.0), size * 0.12)
+        Core.add(image, glint, image, mask)
+        return image to mask
+    }
+
+    const val MOMENTS = 16
+
     fun paste(frame: Mat, icon: Pair<Mat, Mat>, left: Int, top: Int, scale: Double, brightness: Double = 1.0) {
         val image = Mat(); val mask = Mat()
         Imgproc.resize(icon.first, image, Size(), scale, scale, Imgproc.INTER_AREA)

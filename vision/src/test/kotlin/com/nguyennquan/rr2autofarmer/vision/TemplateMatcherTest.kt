@@ -7,8 +7,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.Scalar
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
 
 class TemplateMatcherTest {
@@ -56,6 +59,32 @@ class TemplateMatcherTest {
         fun scaleWhen(goodEnough: Float) = TemplateMatcher.findAll(frame, template(gold, "gold"), all, listOf(1f), 0.8f, 1, goodEnough).single().scale
         assertEquals(1f, scaleWhen(goodEnough = 0.8f), 0f)
         assertEquals(1.03f, scaleWhen(goodEnough = 1f), 0.015f)
+    }
+
+    @Test fun `a glinting coin is found at any moment`() {
+        val moments = List(Pictures.MOMENTS) { Pictures.coin(64, it) }
+        val coin = IconTemplate.averageOf("coin", moments, 64f)
+        for ((moment, picture) in moments.withIndex()) for (scale in listOf(0.5, 0.84, 1.13)) {
+            val frame = Pictures.noise(400, 160, seed = moment + 1, blur = 8.0, low = 30.0, high = 110.0)
+            Pictures.paste(frame, picture, 150, 40, scale)
+            val hit = TemplateMatcher.find(frame, coin, RectPx(0, 0, 400, 160), listOf(1f, 0.8f).map { it * scale.toFloat() }, 0.68f)
+            assertNotNull("thời điểm $moment, tỷ lệ $scale", hit)
+            assertEquals("thời điểm $moment, tỷ lệ $scale", scale, hit!!.scale.toDouble(), 0.08 * scale)
+        }
+    }
+
+    /** Icon chuyển động không bao giờ giống hẳn ảnh mẫu, nên ở ảnh xám thu nhỏ một cỡ sai vẫn có thể trông hợp hơn. */
+    @Test fun `a wrong size that looks better in grey does not hide the right one`() {
+        val shape = Pictures.icon(64, Scalar.all(120.0), Scalar.all(210.0)).let { (rgb, mask) -> Mat().also { Core.extractChannel(rgb, it, 0) } to mask }
+        val smaller = Mat(64, 64, shape.first.type(), Scalar.all(120.0))
+        val shrunk = Mat(); Imgproc.resize(shape.first, shrunk, Size(51.0, 51.0), 0.0, 0.0, Imgproc.INTER_AREA)
+        shrunk.copyTo(smaller.submat(6, 57, 6, 57), Mat().also { Imgproc.threshold(shrunk, it, 60.0, 255.0, Imgproc.THRESH_BINARY) })
+        fun colours(r: Mat, g: Mat, b: Mat) = Mat().also { Core.merge(listOf(r, g, b), it) }
+        val template = IconTemplate("shape", colours(shape.first, shape.first, shape.first), shape.second)
+        val frame = Pictures.noise(400, 160, blur = 8.0, low = 30.0, high = 110.0)
+        Pictures.paste(frame, colours(shape.first, smaller, shape.first) to shape.second, 150, 40, 1.0)
+        val hit = TemplateMatcher.find(frame, template, RectPx(0, 0, 400, 160), listOf(1f, 0.8f), 0.68f)
+        assertEquals(1f, hit?.scale ?: 0f, 0.05f)
     }
 
     @Test fun `only the requested area is searched`() {

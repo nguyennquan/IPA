@@ -48,6 +48,9 @@ class FloatingOverlay(context: Context) {
     private var owner: Owner? = null
     private val veils = HashSet<Veil>()
 
+    /** Kích thước màn hình lúc cửa sổ được đặt vào chỗ hiện tại. */
+    private var placedOn = screen.size
+
     /** Vùng đang che và vùng vừa rời đi, vì ảnh chụp có thể còn hiện vị trí cũ thêm vài khung hình. */
     @Volatile private var area: RectPx? = null
     @Volatile private var left: Pair<RectPx, Long>? = null
@@ -70,7 +73,7 @@ class FloatingOverlay(context: Context) {
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         title = "RR2 Auto Farmer"
-        y = screen.size.height / 3
+        y = OverlayPlacement.firstTop(placedOn, (COLLAPSED_DP * context.resources.displayMetrics.density).toInt())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
@@ -143,12 +146,15 @@ class FloatingOverlay(context: Context) {
         return true
     }
 
-    /** Sau khi xoay máy, kéo cửa sổ trở lại trong màn hình. */
+    /** Kéo cửa sổ trở lại trong màn hình; nếu máy vừa xoay thì đưa nó tới chỗ tương ứng của màn hình mới. */
     @MainThread
     fun snapInside() {
         val view = root ?: return
-        val inside = OverlayPlacement.keepInside(RectPx(params.x, params.y, params.x + view.width, params.y + view.height), screen.size)
-        moveTo(inside.left, inside.top)
+        val size = screen.size
+        val window = RectPx(params.x, params.y, params.x + view.width, params.y + view.height)
+        val place = if (size == placedOn) OverlayPlacement.keepInside(window, size) else OverlayPlacement.follow(window, placedOn, size)
+        placedOn = size
+        moveTo(place.left, place.top)
     }
 
     private fun dragBy(dx: Int, dy: Int) = moveTo(params.x + dx, params.y + dy)
@@ -169,7 +175,8 @@ class FloatingOverlay(context: Context) {
         val at = IntArray(2).also(view::getLocationOnScreen)
         area = if (view.width > 0 && veils.isEmpty()) RectPx(at[0], at[1], at[0] + view.width, at[1] + view.height) else null
         val size = screen.size
-        if (area != null && (at[0] < 0 || at[1] < 0 || at[0] + view.width > size.width || at[1] + view.height > size.height) && !view.dragging) snapInside()
+        val outside = at[0] < 0 || at[1] < 0 || at[0] + view.width > size.width || at[1] + view.height > size.height
+        if (area != null && (outside || size != placedOn) && !view.dragging) snapInside()
     }
 
     /** Nhận thao tác kéo từ mọi chỗ trong cửa sổ, kể cả trên nút, nhưng vẫn để cú chạm thường tới được nút. */
@@ -223,6 +230,7 @@ class FloatingOverlay(context: Context) {
 
     private companion object {
         const val MARGIN_DP = 12
+        const val COLLAPSED_DP = 48
         const val GHOST_MS = 400L
     }
 }

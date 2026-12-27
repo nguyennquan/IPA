@@ -73,8 +73,6 @@ class ScreenCaptureManager(context: Context) {
         synchronized(lock) { capture = Capture(projection, display, reader, geometry) }
         displays.registerDisplayListener(rotation, handler)
         current.value = geometry
-        // Máy có thể đã xoay trong lúc hộp thoại xin quyền đang đóng lại.
-        handler.post(::fitToDisplay)
     }
 
     fun stop() {
@@ -86,6 +84,7 @@ class ScreenCaptureManager(context: Context) {
      * màn hình, đang bị cửa sổ nổi che. `null` nếu chưa có khung hình.
      */
     suspend fun <T> withFrame(now: Long, hidden: () -> List<RectPx> = ::emptyList, block: suspend (Frame) -> T): T? = oneReader.withLock {
+        fitToDisplay()
         val geometry = synchronized(lock) { capture?.let { c -> c.held?.let { copy(it); c.geometry } } } ?: return null
         block(Frame(++frames, now, rgb, hidden().map(geometry::toFrame).filter { it.width > 0 && it.height > 0 }))
     }
@@ -110,6 +109,10 @@ class ScreenCaptureManager(context: Context) {
         target.held = newest
     }
 
+    /**
+     * Gọi cả khi màn hình báo đổi lẫn trước mỗi lượt nhìn: từ Android 13, cỡ màn hình được tính theo cấu hình của tiến
+     * trình, mà cấu hình đó có thể đến sau sự kiện, nên hỏi ngay trong sự kiện có khi vẫn nhận hướng cũ.
+     */
     private fun fitToDisplay() {
         val next = CaptureGeometry.fit(screen.size)
         val old: ImageReader
@@ -123,9 +126,9 @@ class ScreenCaptureManager(context: Context) {
             target.reader = newReader(next.frame)
             target.display.resize(next.frame.width, next.frame.height, screen.densityDpi)
             target.display.surface = target.reader.surface
+            current.value = next
         }
         old.close()
-        current.value = next
     }
 
     private fun release(projection: MediaProjection) {

@@ -49,6 +49,13 @@ class SafetyManagerTest {
         assertEquals(TapDecision.Allowed, decide(GameState.SKIP_OPPONENT, ScreenKind.OPPONENT, el(UiElement.NEXT_OPPONENT_BUTTON, Cost.Gold(75))))
     }
 
+    /** Trong game hai nút này luôn ghi giá, kể cả khi giá là 0, nên không thấy giá nghĩa là nhìn sót chứ không phải miễn phí. */
+    @Test fun `a button that always shows its price is not free when none is seen`() {
+        assertEquals(DenyReason.UNKNOWN_COST, denied(decide(GameState.START_BATTLE, ScreenKind.OPPONENT, el(UiElement.ATTACK_BUTTON, Cost.None))))
+        assertEquals(DenyReason.UNKNOWN_COST, denied(decide(GameState.SKIP_OPPONENT, ScreenKind.OPPONENT, el(UiElement.NEXT_OPPONENT_BUTTON, Cost.None))))
+        assertEquals(TapDecision.Allowed, decide(GameState.START_BATTLE, ScreenKind.OPPONENT, el(UiElement.ATTACK_BUTTON, Cost.Food(0))))
+    }
+
     @Test fun `the attack button is dead outside the start battle state`() {
         for (s in GameState.entries - GameState.START_BATTLE) {
             assertEquals("$s", DenyReason.ELEMENT_NOT_ALLOWED, denied(decide(s, ScreenKind.OPPONENT, el(UiElement.ATTACK_BUTTON, Cost.Food(1)))))

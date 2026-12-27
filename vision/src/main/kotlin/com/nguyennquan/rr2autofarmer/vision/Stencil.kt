@@ -96,59 +96,32 @@ internal class Stencil private constructor(val width: Int, val height: Int, priv
     /**
      * Nhiều nhất [limit] chỗ giống mẫu nhất, không chỗ nào đè lên quá nửa chỗ khác.
      *
-     * Chỉ chấm điểm một phần tư số vị trí, rồi từ những vị trí có triển vọng leo tới đỉnh gần nhất. Icon vắng mặt là
-     * trường hợp hay gặp nhất, và khi đó hầu như không có gì để leo.
+     * Phải chấm mọi vị trí: đo trên icon của game, chỉ lệch một pixel ở cỡ tìm thô là điểm đã có thể mất hơn một nửa.
      */
     fun places(picture: Picture, limit: Int, minScore: Float): List<Place> {
         if (!fits(picture)) return emptyList()
-        val columns = (picture.width - width) / GRID + 1; val rows = (picture.height - height) / GRID + 1
+        val columns = picture.width - width + 1; val rows = picture.height - height + 1
         val scores = FloatArray(columns * rows)
-        for (y in 0 until rows) for (x in 0 until columns) scores[y * columns + x] = scoreAt(picture, x * GRID, y * GRID)
-        val peaks = ArrayList<Place>()
-        for (y in 0 until rows) for (x in 0 until columns) {
-            val score = scores[y * columns + x]
-            if (score < minScore - GRID_LOSS) continue
-            val isTop = (maxOf(0, y - 1)..minOf(rows - 1, y + 1)).all { v -> (maxOf(0, x - 1)..minOf(columns - 1, x + 1)).all { u -> scores[v * columns + u] <= score } }
-            if (isTop) climb(picture, Place(x * GRID, y * GRID, score)).takeIf { it.score >= minScore }?.let { peaks += it }
-        }
+        for (y in 0 until rows) for (x in 0 until columns) scores[y * columns + x] = scoreAt(picture, x, y)
         val found = ArrayList<Place>()
-        for (p in peaks.sortedByDescending { it.score }) {
-            if (found.size < limit && found.none { abs(it.x - p.x) <= width / 2 && abs(it.y - p.y) <= height / 2 }) found += p
+        while (found.size < limit) {
+            var best = 0
+            for (i in scores.indices) if (scores[i] > scores[best]) best = i
+            if (scores[best] < minScore) break
+            val place = Place(best % columns, best / columns, scores[best]).also { found += it }
+            for (y in maxOf(0, place.y - height / 2)..minOf(rows - 1, place.y + height / 2)) {
+                for (x in maxOf(0, place.x - width / 2)..minOf(columns - 1, place.x + width / 2)) scores[y * columns + x] = -1f
+            }
         }
         return found
     }
 
-    /** Chỗ giống nhất trong một vùng chỉ rộng hơn mẫu chút ít. */
-    fun closest(picture: Picture): Place? {
-        if (!fits(picture)) return null
-        var best = Place(0, 0, -2f)
-        for (y in 0..picture.height - height step GRID) for (x in 0..picture.width - width step GRID) {
-            val score = scoreAt(picture, x, y)
-            if (score > best.score) best = Place(x, y, score)
-        }
-        return climb(picture, best)
-    }
-
-    private fun climb(picture: Picture, from: Place): Place {
-        var top = from
-        while (true) {
-            val center = top
-            for (y in maxOf(0, center.y - 1)..minOf(picture.height - height, center.y + 1)) for (x in maxOf(0, center.x - 1)..minOf(picture.width - width, center.x + 1)) {
-                if (x == center.x && y == center.y) continue
-                val score = scoreAt(picture, x, y)
-                if (score > top.score) top = Place(x, y, score)
-            }
-            if (top == center) return top
-        }
-    }
+    /** Chỗ giống mẫu nhất, dù giống nhiều hay ít. */
+    fun closest(picture: Picture): Place? = places(picture, limit = 1, minScore = -1f).firstOrNull()
 
     companion object {
         private const val WEIGHT_UNIT = 32_767.0
         private const val FLAT = 1.0
-        private const val GRID = 2
-
-        /** Đỉnh nằm giữa bốn vị trí được chấm thì điểm ở đó thấp hơn đỉnh thật nhiều nhất chừng này. */
-        private const val GRID_LOSS = 0.25f
         private const val MIN_PIXELS = 12
 
         /** `null` nếu mask còn quá ít điểm hoặc mẫu chỉ có một màu. Điểm thuộc mẫu là điểm khác 0 của [mask]. */

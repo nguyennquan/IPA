@@ -194,6 +194,25 @@ class AutomationEngineIntegrationTest {
         assertTrue(g.attackedCups.isEmpty()); assertEquals(HaltCause.UNSAFE_BUTTON, e.now.cause); assertTrue(e.stats.blockedActions > 0)
     }
 
+    @Test fun `a price that is unclear for a moment is read again before any touch`() = runTest {
+        val g = game().apply { attackCost = Cost.Unknown }
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000) {
+            while (e.stats.blockedActions == 0) kotlinx.coroutines.delay(100)
+            assertFalse(UiElement.ATTACK_BUTTON in g.tapped)
+            g.attackCost = Cost.Food(120)
+        }
+        assertEquals(e.now.message, HaltCause.BATTLE_LIMIT, e.now.cause); assertEquals(1, g.attackedCups.size)
+    }
+
+    @Test fun `a price that stays unclear pauses after the allowed readings without a touch`() = runTest {
+        val g = game().apply { attackCost = Cost.Unknown }
+        val e = engine(g)
+        drive(e, 120_000)
+        assertEquals(HaltCause.UNSAFE_BUTTON, e.now.cause); assertFalse(UiElement.ATTACK_BUTTON in g.tapped)
+        assertEquals("một lần đọc và số lần đọc lại cho phép", 1 + real.maximumRecognitionRetries, e.stats.blockedActions)
+    }
+
     @Test fun `an attack that never starts a battle pauses after a few tries`() = runTest {
         val g = game().apply { attackRefused = true }
         val e = engine(g)

@@ -155,6 +155,9 @@ object Phone {
         shell("input keyevent KEYCODE_HOME")
     }
 
+    /** Khung của cửa sổ đang ở trước, theo tọa độ màn hình. */
+    fun frontWindow(): Rect? = automation.windows.firstOrNull { it.isFocused }?.let { Rect().also(it::getBoundsInScreen) }
+
     fun frontPackage(): String? = automation.windows.firstOrNull { it.isFocused }?.root?.packageName?.toString()
 
     /** Mọi nút trên mọi cửa sổ, gồm cả hộp thoại hệ thống và cửa sổ nổi. */

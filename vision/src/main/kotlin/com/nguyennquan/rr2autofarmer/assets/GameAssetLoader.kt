@@ -6,6 +6,7 @@ import com.nguyennquan.rr2autofarmer.vision.IconId
 import com.nguyennquan.rr2autofarmer.vision.IconSet
 import com.nguyennquan.rr2autofarmer.vision.IconTemplate
 import java.io.IOException
+import java.util.Locale
 
 /** Nơi đọc asset của bản game đang cài. `null` nếu không có file. */
 fun interface GameAssetSource {
@@ -36,11 +37,19 @@ object GameAssetLoader {
         IconId.CLOSE to Icon("menu_button_close.ntx"),
         IconId.CROWN to Icon("crowns_01.ntx"),
         IconId.TROPHY to Icon("icon_achievements.ntx", 40f),
-        IconId.PEARL to Icon("gui_pearl_128_anim000.ntx"),
-        IconId.GEM to Icon("gui_gem_anim0000.ntx"),
-        IconId.GOLD to Icon("gui_gold_anim0000.ntx"),
-        IconId.FOOD to Icon("bar_food.ntx"),
     )
+
+    // Icon tiền xoay hoặc lấp lánh liên tục nên phải nạp mọi khung hình của nó.
+    private val money = mapOf(
+        IconId.PEARL to List(33) { "gui_pearl_128_anim%03d.ntx".format(Locale.US, it) },
+        IconId.GEM to List(16) { "gui_gem_x2_anim%04d.ntx".format(Locale.US, it) },
+        IconId.GOLD to List(16) { "gui_gold_anim%04d.ntx".format(Locale.US, it) },
+        IconId.FOOD to listOf("bar_food.ntx"),
+    )
+
+    /** Trên nút có giá, icon của loại tiền nào cũng rộng chừng này. */
+    private const val MONEY_WIDTH = 32f
+
     private val troopFrames = listOf("troop_icon_bg_blue.ntx", "troop_icon_bg_purple.ntx")
     private val spellFrames = listOf("spell_icon_bg_blue.ntx", "spell_icon_bg_purple.ntx")
 
@@ -63,10 +72,16 @@ object GameAssetLoader {
         fun template(name: String, unitsWide: Float? = null): IconTemplate? =
             texture(name)?.let { IconTemplate(name.removeSuffix(".ntx"), it.rgb, it.alpha, unitsWide ?: it.width.toFloat()) }
 
+        fun animated(names: List<String>): IconTemplate? {
+            val frames = names.mapNotNull(::texture).ifEmpty { return null }
+            return IconTemplate.averageOf(names.first().removeSuffix(".ntx"), frames.map { it.rgb to it.alpha }, MONEY_WIDTH).also { frames.forEach(NtxTexture::release) }
+        }
+
         fun frame(name: String): IconTemplate? = template(name)?.let { whole -> whole.rimOnly().also { whole.mask.release() } }
 
         val set = IconSet(
-            icons = icons.mapNotNull { (id, icon) -> template(icon.file, icon.unitsWide)?.let { id to it } }.toMap(),
+            icons = icons.mapNotNull { (id, icon) -> template(icon.file, icon.unitsWide)?.let { id to it } }.toMap() +
+                money.mapNotNull { (id, names) -> animated(names)?.let { id to it } },
             troopFrames = troopFrames.mapNotNull(::frame),
             spellFrames = spellFrames.mapNotNull(::frame),
             spells = spells.mapNotNull { name -> template("spell_icon_$name.ntx")?.let { name to it } }.toMap(),

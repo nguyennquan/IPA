@@ -21,7 +21,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-data class DigitReading(val text: String, val confidence: Float)
+/** [bounds] là khung của con số trong ảnh gốc. */
+data class DigitReading(val text: String, val confidence: Float, val bounds: RectPx)
 
 /** Mẫu của mười chữ số, cùng chiều cao [HEIGHT], canh giữa trên khung [WIDTH]. */
 class DigitGlyphs private constructor(shapes: Map<Char, Mat>) {
@@ -133,7 +134,8 @@ class DigitReader(private val glyphs: DigitGlyphs) {
             val peak = percentile(large, 0.985)
             val otsu = Imgproc.threshold(large, mat(), 0.0, 255.0, Imgproc.THRESH_BINARY or Imgproc.THRESH_OTSU)
             val focus = (focusX - zone.left) * zoom
-            agree(listOf(otsu, peak * 0.62, peak * 0.75, peak * 0.86).mapNotNull { segment(large, it, focus, closedLeft, closedRight) })
+            fun original(at: Rect) = RectPx(zone.left + (at.x / zoom).toInt(), zone.top + (at.y / zoom).toInt(), zone.left + (at.right / zoom).toInt(), zone.top + (at.bottom / zoom).toInt())
+            agree(listOf(otsu, peak * 0.62, peak * 0.75, peak * 0.86).mapNotNull { segment(large, it, focus, closedLeft, closedRight, ::original) })
         }
     }
 
@@ -154,7 +156,7 @@ class DigitReader(private val glyphs: DigitGlyphs) {
         return 0.0
     }
 
-    private fun segment(gray: Mat, threshold: Double, focus: Double, closedLeft: Boolean, closedRight: Boolean): DigitReading? = matScope {
+    private fun segment(gray: Mat, threshold: Double, focus: Double, closedLeft: Boolean, closedRight: Boolean, original: (Rect) -> RectPx): DigitReading? = matScope {
         val binary = mat(); val labels = mat(); val stats = mat()
         Imgproc.threshold(gray, binary, threshold, 255.0, Imgproc.THRESH_BINARY)
         val count = Imgproc.connectedComponentsWithStats(binary, labels, stats, mat(), 8, CvType.CV_32S)
@@ -163,10 +165,10 @@ class DigitReader(private val glyphs: DigitGlyphs) {
             val r = Rect(stats.get(i, 0)[0].toInt(), stats.get(i, 1)[0].toInt(), stats.get(i, 2)[0].toInt(), stats.get(i, 3)[0].toInt())
             Part(r, i)
         }
-        val whole = parts.filter { (r) ->
+        val candidates = parts.filter { (r) ->
             r.height >= gray.rows() * 0.28 && r.width >= 3 && r.x > 0 && r.y > 0 && r.right < gray.cols() && r.bottom < gray.rows()
         }
-        val row = nearestNumber(whole, parts, focus) ?: return@matScope null
+        val row = nearestNumber(candidates, parts, focus) ?: return@matScope null
         if (row.size > MAX_DIGITS || mayBeCut(row, parts, gray.cols(), closedLeft, closedRight)) return@matScope null
         val digits = row.map { part ->
             val ink = mat()
@@ -174,12 +176,14 @@ class DigitReader(private val glyphs: DigitGlyphs) {
             classify(ink) ?: return@matScope null
         }
         val weakest = digits.minOf { ((it.score - SCORE_ZERO) / (SCORE_FULL - SCORE_ZERO)).coerceIn(0.0, 1.0) * (0.6 + it.margin / MARGIN_FULL * 0.4).coerceAtMost(1.0) }
-        DigitReading(digits.joinToString("") { it.char.toString() }, (weakest * MAX_CONFIDENCE).toFloat())
+        val top = row.minOf { it.box.y }
+        val whole = Rect(row.first().box.x, top, row.last().box.right - row.first().box.x, row.maxOf { it.box.bottom } - top)
+        DigitReading(digits.joinToString("") { it.char.toString() }, (weakest * MAX_CONFIDENCE).toFloat(), original(whole))
     }
 
     /** Dãy hình cùng chiều cao, cùng hàng và sát nhau, gần tâm cần đọc nhất; cùng khoảng cách thì lấy dãy lớn hơn. */
-    private fun nearestNumber(whole: List<Part>, parts: List<Part>, focus: Double): List<Part>? {
-        val clusters = whole.flatMap { seed -> split(whole.filter { it.box.looksLikeNeighbourOf(seed.box) }.sortedBy { it.box.x }, parts) }
+    private fun nearestNumber(candidates: List<Part>, parts: List<Part>, focus: Double): List<Part>? {
+        val clusters = candidates.flatMap { seed -> split(candidates.filter { it.box.looksLikeNeighbourOf(seed.box) }.sortedBy { it.box.x }, parts) }
         fun distance(c: List<Part>) = maxOf(0.0, c.first().box.x - focus, focus - c.last().box.right)
         return clusters.minWithOrNull(compareBy<List<Part>> { distance(it) }.thenByDescending { c -> c.sumOf { it.box.area() } })
     }
