@@ -64,6 +64,10 @@ Các số dưới đây đọc từ code vẽ giao diện trong `libkeengame.so`
 | Hàng phần thưởng | Biểu tượng cao 36, số cỡ 30, hoặc 24 khi có hơn ba phần thưởng |
 | Ô quân, ô phép | Khoảng 128, một số chế độ thu còn 0,8 lần |
 | Biểu tượng tiền | Vàng, đá quý và ngọc tím là ảnh động 16 đến 33 khung hình, thức ăn là ảnh tĩnh |
+| Hộp thoại | Phần màn hình phía sau tối còn một nửa trong 0,133 giây, hộp thoại trượt vào 15 đơn vị |
+| Cú bấm | Nút chỉ kích hoạt khi ngón tay đặt xuống trên nút và nhấc lên lúc còn ở trên nút. Trượt ra ngoài rồi nhấc thì không tính |
+| Nút đang bị nhấn | Cả nút hạ xuống 4 đơn vị và tối còn 0,627 lần, trở lại trong 0,2 giây sau khi nhấc |
+| Hộp hồi sinh hero | Ở gần mép dưới. Nút hồi sinh (đá quý) rộng 220, cao 90 nằm bên trái nút rút lui, ở màn hình 16:9 có thể đè lên ô quân thứ ba |
 
 Mức chắc chắn: **File**. Riêng công thức cỡ chữ và tỷ lệ phóng đã được đối chiếu với màn hình thật, đo trên hộp thoại mất kết nối của game ở ba độ phân giải:
 

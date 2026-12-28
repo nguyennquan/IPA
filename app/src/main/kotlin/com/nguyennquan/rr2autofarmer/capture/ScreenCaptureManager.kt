@@ -17,8 +17,10 @@ import com.nguyennquan.rr2autofarmer.vision.Frame
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
@@ -44,6 +46,7 @@ class ScreenCaptureManager(context: Context) {
     private val rgb by lazy { Mat() }
     private var capture: Capture? = null
     private var frames = 0L
+    private val pictures = MutableStateFlow(0L)
 
     private val current = MutableStateFlow<CaptureGeometry?>(null)
 
@@ -86,6 +89,12 @@ class ScreenCaptureManager(context: Context) {
         block(Frame(++frames, now, rgb, hidden().map(geometry::toFrame).filter { it.width > 0 && it.height > 0 }))
     }
 
+    /** Chờ hệ thống vẽ xong một ảnh mới. Hết [limitMs] mà chưa có nghĩa là màn hình đứng yên, ảnh đang giữ vẫn đúng. */
+    suspend fun awaitNewPicture(limitMs: Long) {
+        val known = pictures.value
+        withTimeoutOrNull(limitMs) { pictures.first { it != known } }
+    }
+
     private fun copy(image: Image, content: RectPx) {
         val plane = image.planes[0]
         val wrapped = Mat(image.height, image.width, CvType.CV_8UC4, plane.buffer, plane.rowStride.toLong())
@@ -101,11 +110,14 @@ class ScreenCaptureManager(context: Context) {
         setOnImageAvailableListener(::keepNewest, handler)
     }
 
-    private fun keepNewest(source: ImageReader) = synchronized(lock) {
-        val target = capture?.takeIf { it.reader === source } ?: return
-        val newest = source.acquireLatestImage() ?: return
-        target.held?.close()
-        target.held = newest
+    private fun keepNewest(source: ImageReader) {
+        synchronized(lock) {
+            val target = capture?.takeIf { it.reader === source } ?: return
+            val newest = source.acquireLatestImage() ?: return
+            target.held?.close()
+            target.held = newest
+        }
+        pictures.value++
     }
 
     private fun release(projection: MediaProjection) {

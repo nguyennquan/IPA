@@ -1,6 +1,7 @@
 package com.nguyennquan.rr2autofarmer.automation
 
 import com.nguyennquan.rr2autofarmer.core.PointPx
+import com.nguyennquan.rr2autofarmer.vision.DetectedElement
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 
@@ -11,6 +12,12 @@ interface ScreenObserver {
     /** Chụp và nhận diện một khung hình mới. `null` nếu chưa có khung hình. */
     suspend fun observe(request: ObservationRequest): ScreenObservation?
 
+    /**
+     * Nhìn nhanh màn hình hiện tại mà không đọc chữ: [anchor] có còn nguyên như lần [observe] gần nhất không. [pressed] là khi
+     * ngón tay đang đặt trên chính nó, lúc đó hình một nút đang bị nhấn cũng là đúng. Không chắc thì trả về `false`.
+     */
+    suspend fun stillThere(anchor: DetectedElement, pressed: Boolean): Boolean
+
     /** Đưa những gì app tự đặt trên game về chỗ không che gì. Trả về `true` nếu trước đó có thứ đứng ngoài chỗ ấy. */
     fun clearView(): Boolean
 }
@@ -18,15 +25,30 @@ interface ScreenObserver {
 data class HeroMove(val to: PointPx, val durationMs: Long)
 
 sealed interface Gesture {
-    data class Tap(val at: PointPx, val durationMs: Long = 80) : Gesture
+    data class Tap(val at: PointPx) : Gesture
 
-    /** Giữ một ngón để hero đi, đồng thời ngón khác chạm các ô quân/phép: một cử chỉ duy nhất nên không xung đột. */
-    data class Combat(val move: HeroMove?, val taps: List<PointPx>) : Gesture
+    /** Giữ một ngón để hero đi, đồng thời ngón khác chạm một ô quân hoặc ô phép, như người chơi dùng hai ngón cái. */
+    data class Combat(val move: HeroMove, val slot: PointPx?) : Gesture
+}
+
+enum class GestureResult {
+    /** Mọi ngón tay đã nhấc ngay tại chỗ. */
+    DONE,
+
+    /** Màn hình đã đổi trong lúc ngón tay còn đặt, nên mọi ngón trượt ra ngoài rồi mới nhấc: không nút nào được nhấn. */
+    WITHDRAWN,
+
+    /** Hệ thống không nhận cử chỉ, hoặc người dùng vừa chạm vào màn hình nên hệ thống đã hủy nó. */
+    REFUSED,
 }
 
 interface GestureExecutor {
-    /** Trả về khi cử chỉ kết thúc; `false` nếu hệ thống từ chối hoặc cử chỉ bị hủy. */
-    suspend fun perform(gesture: Gesture): Boolean
+    /**
+     * Đặt các ngón tay xuống, giữ đủ lâu để một hộp thoại vừa mở hiện hết, rồi hỏi [stillRight]. Đúng thì nhấc tay tại chỗ,
+     * sai thì rút tay ra. Game chỉ tính là nhấn khi ngón tay đặt xuống và nhấc lên trên cùng một nút, nên nhờ vậy thứ gì
+     * hiện ra vào giây cuối, trước hay sau khi ngón tay chạm xuống, đều không bị nhấn nhầm.
+     */
+    suspend fun perform(gesture: Gesture, stillRight: suspend () -> Boolean): GestureResult
 
     /** Nhả mọi ngón tay ngay lập tức. Gọi được từ mọi luồng. */
     fun cancel()

@@ -15,7 +15,6 @@ import com.nguyennquan.rr2autofarmer.recovery.Problem
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.UiElement
-import kotlin.math.hypot
 
 /**
  * Một nhịp chiến đấu: IN_BATTLE chụp một khung hình, sau đó CHECK_HERO_HEALTH → USE_SPELL → SUMMON_TROOPS chọn việc
@@ -91,7 +90,7 @@ internal object BattleActionHandler : StateHandler {
     }
 
     private fun checkHealth(session: FarmSession, observation: ScreenObservation): Step {
-        session.fightSlots.clear()
+        session.fightSlot = null
         if (observation.screen == ScreenKind.REVIVE) {
             val retreat = observation.find(UiElement.RETREAT_BUTTON) ?: return Step.Go(GameState.IN_BATTLE, "chờ nút Rút lui")
             return Step.Tap(retreat, next = GameState.IN_BATTLE)
@@ -104,13 +103,14 @@ internal object BattleActionHandler : StateHandler {
     private fun chooseSpell(session: FarmSession, observation: ScreenObservation): Step {
         val now = session.now()
         val hud = observation.battle ?: return Step.Go(GameState.SUMMON_TROOPS, "chưa thấy HUD")
-        session.spells.choose(hud, session.monitor.isFighting(now), now)?.let { slot -> session.fightSlots += slot to { at -> session.spells.onTapped(slot.index, at) } }
+        session.spells.choose(hud, session.monitor.isFighting(now), now)?.let { slot -> session.fightSlot = slot to { at -> session.spells.onTapped(slot.index, at) } }
         return Step.Go(GameState.SUMMON_TROOPS, "đã xét phép")
     }
 
     private fun chooseTroop(session: FarmSession, observation: ScreenObservation): Step {
+        if (session.fightSlot != null) return Step.Go(GameState.MOVE_HERO, "nhịp này đã dùng cho phép")
         val hud = observation.battle ?: return Step.Go(GameState.MOVE_HERO, "chưa thấy HUD")
-        session.troops.choose(hud, session.now())?.let { slot -> session.fightSlots += slot to { at -> session.troops.onTapped(slot.index, at) } }
+        session.troops.choose(hud, session.now())?.let { slot -> session.fightSlot = slot to { at -> session.troops.onTapped(slot.index, at) } }
         return Step.Go(GameState.MOVE_HERO, "đã xét quân")
     }
 
@@ -122,12 +122,10 @@ internal object BattleActionHandler : StateHandler {
         val wasStuck = hero.isStuck
         val target = hero.target(hud, now, session.monitor.isFighting(now))
         if (hero.isStuck && !wasStuck) session.info("Hero đứng yên, thử hướng khác")
-        val slots = session.fightSlots.toList()
-        session.fightSlots.clear()
-        val drift = hud.motion?.let { ", nền trôi ${hypot(it.dx, it.dy).toInt()} px, tin ${(it.confidence * 100).toInt()}%" }.orEmpty()
-        val summary = "đi hướng ${hero.headingDegrees.toInt()}°$drift" + if (slots.isEmpty()) "" else ", chạm ${slots.size} ô quân/phép"
-        return Step.Fight(Gesture.Combat(HeroMove(target, MOVE_MS), slots.map { it.first.bounds.center }), summary) {
-            slots.forEach { (_, onTapped) -> onTapped(session.now()) }
-        }
+        val slot = session.fightSlot
+        session.fightSlot = null
+        val drift = hud.motion?.let { ", $it" }.orEmpty()
+        val summary = "đi hướng ${hero.headingDegrees.toInt()}°$drift" + if (slot == null) "" else ", chạm một ô quân/phép"
+        return Step.Fight(Gesture.Combat(HeroMove(target, MOVE_MS), slot?.first?.bounds?.center), summary) { slot?.second?.invoke(session.now()) }
     }
 }

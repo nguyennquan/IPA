@@ -16,7 +16,7 @@ internal object RecoveryHandler : StateHandler {
                 session.statistics.recovered()
                 Step.Go(step.state, step.why)
             }
-            is RecoveryStep.Halt -> if (session.settings.dryRunMode && step.resumable) Step.Wait() else Step.Halt(step.cause, step.message, step.resumable)
+            is RecoveryStep.Halt -> if (session.settings.dryRunMode && step.resumable) Step.WouldHalt(step.cause, step.message) else Step.Halt(step.cause, step.message, step.resumable)
         }
     }
 }

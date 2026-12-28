@@ -2,13 +2,21 @@ package com.nguyennquan.rr2autofarmer.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.content.Intent
 import android.graphics.Path
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import com.nguyennquan.rr2autofarmer.automation.GestureResult
+import com.nguyennquan.rr2autofarmer.core.FrameSize
+import com.nguyennquan.rr2autofarmer.core.PointPx
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
@@ -53,13 +61,42 @@ class AccessibilityGestureService : AccessibilityService() {
         return packages[window.id] ?: window.root?.packageName?.toString()?.also { packages[window.id] = it }
     }
 
-    /** Trả về khi mọi ngón tay đã nhấc lên. Người dùng chạm vào màn hình thì hệ thống tự hủy cử chỉ đang chạy. */
-    suspend fun touch(touches: List<Touch>): Boolean {
-        if (touches.isEmpty()) return true
-        val gesture = GestureDescription.Builder().apply {
-            for (t in touches) addStroke(GestureDescription.StrokeDescription(Path().apply { moveTo(t.at.x, t.at.y) }, t.startMs, t.durationMs))
-        }.build()
-        return withTimeoutOrNull(touches.maxOf { it.endMs } + ANSWER_LIMIT_MS) {
+    /**
+     * Đặt các ngón tay của [plan] xuống màn hình cỡ [screen] và giữ yên, rồi hỏi [stillRight]: đúng thì nhấc tay tại chỗ, sai
+     * thì trượt ra ngoài mới nhấc. Ngón tay đã đặt xuống thì luôn được nhấc lên, kể cả khi bị ngắt giữa chừng.
+     */
+    suspend fun touch(plan: GesturePlan, screen: FrameSize, stillRight: suspend () -> Boolean): GestureResult {
+        val started = SystemClock.elapsedRealtime()
+        val held = plan.fingers.map { StrokeDescription(spot(it.at), it.downMs, plan.lookMs - it.downMs, true) }
+        var mayBeDown = true
+        try {
+            val placed = send(held)
+            if (placed == false) mayBeDown = false
+            if (placed != true) return GestureResult.REFUSED
+            // Hệ thống có thể báo xong ngay khi ngón cuối vừa chạm xuống.
+            delay(plan.lookMs - (SystemClock.elapsedRealtime() - started))
+            if (!stillRight()) return GestureResult.WITHDRAWN
+            mayBeDown = false
+            val lifted = send(plan.fingers.zip(held) { finger, stroke -> stroke.continueStroke(spot(finger.at), 0, LIFT_MS + finger.holdMs, false) })
+            return if (lifted == true) GestureResult.DONE else GestureResult.REFUSED
+        } finally {
+            if (mayBeDown) withContext(NonCancellable) {
+                send(plan.fingers.zip(held) { finger, stroke -> stroke.continueStroke(slide(finger.at, GesturePlan.away(finger.at, screen)), 0, SLIDE_MS, false) })
+            }
+        }
+    }
+
+    private fun spot(at: PointPx) = Path().apply { moveTo(at.x, at.y) }
+
+    private fun slide(from: PointPx, to: PointPx) = spot(from).apply { lineTo(to.x, to.y) }
+
+    /**
+     * `false` khi hệ thống không nhận, hoặc đã hủy vì người dùng vừa chạm vào màn hình: khi đó không còn ngón tay nào của app.
+     * `null` khi hệ thống không trả lời.
+     */
+    private suspend fun send(strokes: List<StrokeDescription>): Boolean? {
+        val gesture = GestureDescription.Builder().apply { strokes.forEach(::addStroke) }.build()
+        return withTimeoutOrNull(strokes.maxOf { it.startTime + it.duration } + ANSWER_LIMIT_MS) {
             suspendCancellableCoroutine { done ->
                 val result = object : GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) = done.resume(true)
@@ -67,12 +104,16 @@ class AccessibilityGestureService : AccessibilityService() {
                 }
                 if (!dispatchGesture(gesture, result, null)) done.resume(false)
             }
-        } ?: false
+        }
     }
 
     companion object {
         private const val MANY_WINDOWS = 64
         private const val ANSWER_LIMIT_MS = 3_000L
+        private const val LIFT_MS = 10L
+
+        /** Đủ lâu để game thấy ngón tay đã ở ngoài nút trong ít nhất một khung hình trước khi nó nhấc lên. */
+        private const val SLIDE_MS = 150L
         private val instance = MutableStateFlow<AccessibilityGestureService?>(null)
 
         /** Dịch vụ đang được hệ thống kết nối, hoặc `null` khi người dùng chưa bật hay vừa tắt. */

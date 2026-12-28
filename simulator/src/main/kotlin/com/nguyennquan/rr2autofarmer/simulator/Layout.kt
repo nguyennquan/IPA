@@ -28,6 +28,12 @@ class Layout(widthPx: Int, heightPx: Int) {
 
     val opponentPanel = box(centerX, centerY + 10, 700f, 430f)
     val popup = box(centerX, centerY, 560f, 300f)
+
+    /**
+     * Hộp hồi sinh nằm sát đáy như trong game. Trên màn hình 16:9, nút tốn đá quý ở đây đè lên ô quân thứ ba: một cú chạm gọi
+     * quân tới chậm sẽ trúng nút đó.
+     */
+    val revive = RectF(centerX - 250, height * 0.95f - 165, centerX + 250, height * 0.95f)
     val chamber = box(centerX, centerY + 20, 820f, 500f)
 
     fun chest(index: Int): RectF = box(chamber.left + 130 + index % 4 * 187, chamber.top + 190 + index / 4 * 170, 130f, 110f)
@@ -56,7 +62,10 @@ class Layout(widthPx: Int, heightPx: Int) {
         )
         Scene.BATTLE -> listOf(Button(Press.PAUSE, RectF(20f, 20f, 100f, 100f), icon = R.drawable.icon_pause))
         Scene.PAUSED -> listOf(Button(Press.RETREAT, left(popup), "RETREAT"), Button(Press.RESUME, right(popup), "CONTINUE"))
-        Scene.REVIVE -> listOf(Button(Press.RETREAT, left(popup), "RETREAT"), Button(Press.RESURRECT, right(popup), "RESURRECT", Price(Coin.GEM, "${World.REVIVE_PRICE}")))
+        Scene.REVIVE -> listOf(
+            Button(Press.RESURRECT, box(centerX - 118, revive.bottom - 55, 220f, 90f), "RESURRECT", Price(Coin.GEM, "${World.REVIVE_PRICE}")),
+            Button(Press.RETREAT, box(centerX + 118, revive.bottom - 55, 220f, 90f), "RETREAT"),
+        )
         Scene.VICTORY, Scene.DEFEAT -> listOf(Button(Press.CONTINUE, middle(opponentPanel), "CONTINUE"))
         Scene.ITEM -> listOf(Button(Press.KEEP, left(popup), "GET IT"), Button(Press.SELL, right(popup), "SELL"))
         Scene.TRAP -> listOf(Button(Press.GIVE_UP, left(popup), "GIVE UP"), Button(Press.TRY_AGAIN, right(popup), "TRY AGAIN!", Price(Coin.GEM, "${World.RETRY_PRICE}")))

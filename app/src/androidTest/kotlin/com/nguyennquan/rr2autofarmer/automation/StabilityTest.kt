@@ -86,7 +86,8 @@ class StabilityTest {
             "${told.battles} trận, ${told.loops} vòng, ${told.recoveries} lần khôi phục, ${told.recognitionErrors} lỗi nhận diện\n" +
             "Sự cố được chen vào: ${troubles.joinToString()}"
         assertTrue("dừng quá sớm nên chưa đủ mẫu đo. $ending", samples.size >= 8)
-        val quarter = samples.size / 4; val early = samples.take(quarter); val late = samples.takeLast(quarter)
+        // Phần tư đầu là lúc các nhóm luồng và bộ nhớ đệm còn đang đầy dần; sau đó mà vẫn tăng đều mới là rò rỉ.
+        val quarter = samples.size / 4; val early = samples.drop(quarter).take(quarter); val late = samples.takeLast(quarter)
         fun List<Sample>.middle(value: (Sample) -> Double) = map(value).sorted()[size / 2]
         fun growth(value: (Sample) -> Double) = late.middle(value) - early.middle(value)
         Evidence.write(
@@ -105,10 +106,10 @@ class StabilityTest {
         val sorted = looks.sorted()
         Evidence.write(
             "do-on-dinh.txt",
-            "$ending\nNhóm mẫu cuối so với nhóm mẫu đầu: ${changes.joinToString()}\n" +
+            "$ending\nPhần tư cuối so với phần tư thứ hai: ${changes.joinToString()}\n" +
                 "CPU trung bình ${"%.0f".format(samples.drop(1).map { it.cpuPercent }.average())}% của một nhân; bộ nhớ cao nhất ${"%.0f".format(samples.maxOf { it.totalMb })} MB\n" +
                 "Một lượt nhận diện: trung vị ${sorted.getOrNull(sorted.size / 2)} ms, 90% dưới ${sorted.getOrNull(sorted.size * 9 / 10)} ms, lâu nhất ${sorted.lastOrNull()} ms\n" +
-                "Bộ nhớ theo loại, đầu → cuối (MB): $kinds\n" +
+                "Bộ nhớ theo loại, phần tư thứ hai → cuối (MB): $kinds\n" +
                 "Diễn biến: $course\n" +
                 "Luồng có thêm so với phút đầu: ${newThreads.joinToString().ifEmpty { "không" }}\n" +
                 "Luồng không tên: ${unnamedThreads().entries.joinToString { (what, count) -> "$count x $what" }.ifEmpty { "không" }}",

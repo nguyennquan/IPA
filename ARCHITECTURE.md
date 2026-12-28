@@ -47,8 +47,9 @@ Nguyên tắc xuyên suốt: **nhận diện chỉ mô tả, quyết định ch�
 3. Handler của trạng thái hiện tại quyết định bước tiếp theo.
 4. Nếu bước đó là một cú chạm, `SafetyManager.authorizeTap` duyệt. Bị từ chối thì không chạm.
 5. Kiểm tra lại tình trạng máy ngay trước khi gửi cử chỉ.
+6. Đặt ngón tay xuống, giữ yên, rồi nhìn lại bằng một khung hình mới (`ScreenObserver.stillThere`). Chỗ định chạm không đổi thì nhấc tay tại chỗ. Đã đổi thì trượt ra ngoài mới nhấc, và game không tính là đã bấm.
 
-Lệnh Tạm dừng, Dừng cắt ngang bước đang chạy. Dừng khẩn cấp hủy cử chỉ trước, dừng vòng lặp sau.
+Lệnh Tạm dừng, Dừng cắt ngang bước đang chạy. Dừng khẩn cấp hủy cử chỉ trước, dừng vòng lặp sau. Ngón tay đã đặt xuống luôn được nhấc lên, kể cả khi bước bị cắt ngang.
 
 ## Máy trạng thái
 
@@ -106,6 +107,8 @@ Không có đường nào biến "không đọc được" thành 0: kiểu dữ 
 - Chỉ nút Tấn công được tốn thức ăn, chỉ nút đối thủ khác được tốn vàng.
 - Các nút cửa hàng, hồi sinh, thử lại bằng đá quý, mua không có trong danh sách.
 
+**Nhìn lại trước khi nhấc tay.** Từ lúc chụp khung hình tới lúc chạm có thể mất vài trăm mili giây, đủ để game hiện một hộp thoại ngay dưới ngón tay. Trong trận, hộp hồi sinh bằng đá quý có thể nằm đè lên ô quân. Game chỉ tính một cú bấm khi ngón tay nhấc lên trong lúc còn nằm trên nút, nên app đặt tay xuống trước, chờ ít nhất 150 ms để hộp thoại nào vừa mở cũng đã hiện rõ, rồi `AnchorGuard` so lại hình của nút (trong trận là nút tạm dừng) với lần nhận diện. Hình phải đúng chỗ, đúng nét và đúng độ sáng: hộp thoại nào của game cũng làm phần phía sau tối đi một nửa. Không khớp thì app rút tay ra và nhận diện lại từ đầu.
+
 Bốn thiết lập `AllowPremiumCurrencySpending`, `AllowPaidChest`, `AllowPaidRevive`, `AllowInAppPurchase` là getter trả về `false`, không nằm trong constructor, nên cả file cấu hình nhập từ ngoài cũng không bật được.
 
 ## Nhận diện
@@ -123,7 +126,7 @@ Bốn thiết lập `AllowPremiumCurrencySpending`, `AllowPaidChest`, `AllowPaid
 
 ## Điều khiển trận
 
-Game không có auto battle, và app không có bản đồ. `HeroController` dẫn hero bằng phản hồi: nền còn trôi nghĩa là hero còn đi được, đứng yên quá lâu thì thử hướng khác. `TroopController` và `SpellController` chỉ chọn ô đang sáng và giãn dần nhịp nhấn khi ô không phản ứng. Mọi việc của một nhịp được gộp thành một cử chỉ đa điểm.
+Game không có auto battle, và app không có bản đồ. `HeroController` dẫn hero bằng phản hồi: nền còn trôi nghĩa là hero còn đi được, đứng yên quá lâu thì thử hướng khác. Trên máy chậm, giữa hai lần nhìn hero có thể đi xa quá tầm đo; khi gần như cả khung hình đã là cảnh khác thì vẫn tính là đang đi. `TroopController` và `SpellController` chỉ chọn ô đang sáng và giãn dần nhịp nhấn khi ô không phản ứng. Mỗi nhịp là một cử chỉ: một ngón giữ hướng đi của hero, thêm nhiều nhất một ngón nhấn ô quân hoặc ô phép, ưu tiên phép.
 
 ## Ghi màn hình và cử chỉ
 
@@ -133,6 +136,7 @@ Game không có auto battle, và app không có bản đồ. `HeroController` d�
 - `FarmForegroundService` có kiểu `mediaProjection`. Mỗi lần bắt đầu cần một lần đồng ý mới của người dùng.
 - `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước. Chỗ nằm ban đầu ở giữa mép trái, giữa thanh tài nguyên và các ô quân của game.
 - Khi không nhận ra màn hình, không đọc được số hoặc giá, và khi trận bắt đầu, engine gọi `ScreenObserver.clearView()` để cửa sổ nổi thu nhỏ và về chỗ ban đầu, rồi mới nhìn lại và mới tính là lỗi. Người dùng vừa chạm vào cửa sổ thì nó đứng yên thêm 8 giây.
+- Android hủy mọi ngón tay đang đặt trên màn hình khi một cử chỉ mới bắt đầu, kể cả ngón của người dùng đang nhấn Dừng. Vì vậy `GestureDispatcher` chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game. Nếu hai bên vẫn trùng đúng một lúc, cửa sổ nổi tự hoàn tất cú bấm của người dùng.
 
 ## Lưu trữ
 

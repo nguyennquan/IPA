@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
+import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
@@ -155,8 +156,31 @@ object Phone {
         shell("input keyevent KEYCODE_HOME")
     }
 
+    fun inShade(label: String): AccessibilityNodeInfo? =
+        nodes().firstOrNull { it.packageName == "com.android.systemui" && it.text?.toString().equals(label, ignoreCase = true) && !it.bounds.isEmpty }
+
+    /** Kéo khay thông báo xuống rồi mở rộng thông báo của app: Android gập các thông báo im lặng lại, chưa cho thấy nút. */
+    fun openNotification() {
+        val app = context.applicationInfo.loadLabel(context.packageManager).toString()
+        fun AccessibilityNodeInfo.isOurs() = generateSequence(this) { it.parent }.take(4).any { part -> tree(part).any { it.text?.startsWith(app) == true } }
+        shell("cmd statusbar expand-notifications")
+        await("nút trong thông báo của app", 30) {
+            inShade(FarmCommand.STOP.label) ?: null.also {
+                nodes().firstOrNull { it.viewIdResourceName == "android:id/expand_button" && !it.bounds.isEmpty && it.isOurs() }?.let(::tap)
+                SystemClock.sleep(1_000)
+            }
+        }
+    }
+
+    fun closeNotifications() {
+        shell("cmd statusbar collapse")
+    }
+
     /** Khung của cửa sổ đang ở trước, theo tọa độ màn hình. */
     fun frontWindow(): Rect? = automation.windows.firstOrNull { it.isFocused }?.let { Rect().also(it::getBoundsInScreen) }
+
+    /** Thanh trạng thái hoặc thanh điều hướng đang nằm trên ứng dụng; cú chạm rơi vào đó không tới ứng dụng. */
+    fun showsSystemBars(): Boolean = automation.windows.any { it.root?.packageName == "com.android.systemui" }
 
     fun frontPackage(): String? = automation.windows.firstOrNull { it.isFocused }?.root?.packageName?.toString()
 
@@ -199,8 +223,8 @@ object Phone {
         return await("mục \"$label\" sau khi cuộn") { find(label) }
     }
 
-    /** Chờ trang ngừng cuộn, nhiều nhất 2 giây vì cửa sổ nổi có thể đổi số liên tục. */
-    private fun settle() {
+    /** Chờ giao diện đứng yên, nhiều nhất 2 giây vì cửa sổ nổi có thể đổi số liên tục. */
+    fun settle() {
         try {
             automation.waitForIdle(250L * patience.coerceAtMost(4), 2_000L * patience)
         } catch (_: TimeoutException) {
@@ -226,6 +250,18 @@ object Phone {
         send(down, MotionEvent.ACTION_UP, at)
     }
 
+    /** Đặt một ngón tay ở [at] và giữ nguyên cho tới khi [Finger.lift]. */
+    fun press(at: PointPx): Finger {
+        val down = SystemClock.uptimeMillis()
+        check(send(down, MotionEvent.ACTION_DOWN, at)) { "Hệ thống không nhận thao tác chạm" }
+        return Finger { send(down, MotionEvent.ACTION_UP, at) }
+    }
+
+    /** Hệ thống có thể đã hủy ngón tay này trước khi nó nhấc, nên nhấc lên không báo lỗi. */
+    class Finger(private val up: () -> Unit) {
+        fun lift() = up()
+    }
+
     private fun send(down: Long, action: Int, at: PointPx): Boolean {
         val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.x, at.y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
         return automation.injectInputEvent(event, true).also { event.recycle() }
@@ -233,14 +269,16 @@ object Phone {
 
     /** Vì sao một cú chạm không tới nơi: trạng thái của bộ phân phối chạm, và các cửa sổ của màn hình chính từ trên xuống. */
     fun touchSystem(): String {
+        val log = shell("logcat -d -v time InputDispatcher:V InputManager:V InputReader:W AccessibilityInputFilter:V MotionEventInjector:V AccessibilityManagerService:V *:S")
+        val said = log.lines().filterNot { it.isBlank() || it.startsWith("---") }.takeLast(10).map { it.drop(6).take(170) }
         val lines = shell("dumpsys input").lines().map(String::trim)
-        val switches = lines.filter { line -> listOf("Viewport INTERNAL", "DispatchEnabled", "DispatchFrozen", "InputFilterEnabled", "FocusedDisplayId", "Display: ", "logicalSize=").any(line::startsWith) }.map { it.take(200) }
+        val switches = lines.filter { line -> listOf("Viewport INTERNAL", "DispatchEnabled", "DispatchFrozen", "InputFilterEnabled").any(line::startsWith) && "displayId=-1" !in line }.distinct().map { it.take(200) }
         val windows = lines.filter { Regex("""^\d+: name=""").containsMatchIn(it) && "displayId=0," in it && "Gesture Monitor" !in it }.take(6).map { line ->
             listOf("name=", "displayId=", "inputConfig=", "flags=", "alpha=", "frame=", "touchableRegion=").mapNotNull { key ->
                 line.indexOf(key).takeIf { it >= 0 }?.let { at -> line.substring(at).substringBefore(", ").take(110) }
             }.joinToString()
         }
-        return (switches + windows).joinToString("\n").take(2_400)
+        return (windows + said + switches).joinToString("\n").take(2_600)
     }
 
     /** Đặt một ngón tay ở [from], kéo tới [to] rồi nhấc lên. */

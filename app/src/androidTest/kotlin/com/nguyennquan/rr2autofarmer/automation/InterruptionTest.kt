@@ -24,6 +24,7 @@ class InterruptionTest {
     @Before fun play() = rig.playForReal()
 
     @After fun restore() {
+        Phone.closeNotifications()
         Phone.shell("dumpsys battery reset")
         Phone.shell("svc wifi enable")
         Phone.shell("svc data enable")
@@ -166,29 +167,40 @@ class InterruptionTest {
         awaitTrue("đánh tiếp một trận", 240) { Simulator.journal.battles >= 1 }
     }
 
-    @Test fun aWeakBatteryPauses() {
+    @Test fun aWeakBatteryStopsTheSession() {
         rig.start()
         Phone.shell("dumpsys battery unplug")
         Phone.shell("dumpsys battery set level 10")
-        rig.awaitPause(HaltCause.LOW_BATTERY)
-        Phone.shell("dumpsys battery set level 90")
+        // Có máy ảo không gắn pin, mức pin ở đó là 0. Phải đặt mức pin trước, nếu không Android thấy pin cạn và tự tắt máy.
+        Phone.shell("dumpsys battery set present 1")
+        awaitTrue("dừng khi pin yếu", 30) { rig.ui.engine.state == GameState.STOPPED }
+        assertEquals("${rig.ui.engine.message}", HaltCause.LOW_BATTERY, rig.ui.engine.cause)
+        assertEquals(0, rig.touchesDuring(5))
+    }
+
+    @Test fun aHotPhonePausesAndGoesOnWhenItHasCooled() {
+        rig.start()
         Phone.shell("dumpsys battery set temp 500")
+        rig.awaitPause(HaltCause.OVERHEATED)
+        assertEquals(0, rig.touchesDuring(5))
+        Phone.shell("dumpsys battery set temp 300")
         SystemClock.sleep(6_000)
         rig.run(FarmCommand.RESUME)
-        awaitTrue("tạm dừng vì nóng", 30) { rig.ui.engine.cause == HaltCause.OVERHEATED && rig.ui.isPaused }
+        awaitTrue("chạy tiếp khi máy đã nguội", 30) { rig.ui.engine.state !in GameState.RESTING }
     }
 
     @Test fun theNotificationCanStopTheSession() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Phone.shell("pm grant ${Phone.context.packageName} android.permission.POST_NOTIFICATIONS")
-        startLongBattle()
-        Phone.shell("cmd statusbar expand-notifications")
-        val stop = await("nút Dừng trong thông báo", 30) {
-            Phone.nodes().firstOrNull { it.packageName == "com.android.systemui" && it.text?.toString().equals(FarmCommand.STOP.label, ignoreCase = true) }
-        }
+        rig.start()
+        Phone.openNotification()
         Evidence.picture("thong-bao")
-        Phone.tap(stop)
-        awaitTrue("phiên kết thúc") { rig.ui.mode == RunMode.NONE }
-        Phone.shell("cmd statusbar collapse")
+        // Game không còn ở trước nên phiên tự tạm dừng, và thông báo được vẽ lại ngay lúc đang được bấm.
+        awaitTrue("phiên kết thúc", 30) {
+            Phone.inShade(FarmCommand.STOP.label)?.let(Phone::tap)
+            SystemClock.sleep(500)
+            rig.ui.mode == RunMode.NONE
+        }
+        Phone.closeNotifications()
         assertEquals(GameState.STOPPED, rig.ui.engine.state)
         assertEquals(0, rig.touchesDuring(5))
     }

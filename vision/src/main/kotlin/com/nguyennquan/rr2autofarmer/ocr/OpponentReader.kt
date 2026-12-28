@@ -12,9 +12,7 @@ import com.nguyennquan.rr2autofarmer.vision.insideOf
 import com.nguyennquan.rr2autofarmer.vision.matScope
 import com.nguyennquan.rr2autofarmer.vision.toCv
 import org.opencv.core.Core
-import org.opencv.core.CvType
 import org.opencv.core.Mat
-import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
 internal class OpponentInfo(val numbers: Map<NumberField, NumberReading>, val key: String?)
@@ -26,12 +24,15 @@ internal class OpponentInfo(val numbers: Map<NumberField, NumberReading>, val ke
  * sẽ được cộng nếu thắng. Nhãn đó là mốc phân biệt; không thấy nhãn thì chỉ kết luận khi thấy đủ cả hai hàng.
  */
 internal class OpponentReader(private val finder: IconFinder, private val numbers: NumberReader) : AutoCloseable {
-    private var lastFace: Mat? = null
+    /** Hàng tên của một đối thủ như lần gần nhất nhìn thấy. */
+    private class Face(val key: String, val picture: Mat)
+
+    private val faces = ArrayDeque<Face>()
     private var counter = 0
 
     override fun close() {
-        lastFace?.release()
-        lastFace = null
+        faces.forEach { it.picture.release() }
+        faces.clear()
     }
 
     suspend fun read(scene: Scene, labels: List<LabelHit>): OpponentInfo {
@@ -64,7 +65,8 @@ internal class OpponentReader(private val finder: IconFinder, private val number
     }
 
     /**
-     * Cho mỗi đối thủ một khóa riêng bằng cách so hình của hàng tên với lần trước, không phụ thuộc OCR hay ngôn ngữ của tên.
+     * Cho mỗi đối thủ một khóa riêng bằng cách so hình của hàng tên, không phụ thuộc OCR hay ngôn ngữ của tên. Nhớ vài hàng tên
+     * gần nhất để một lượt nhìn hỏng không biến người đang xem thành người mới.
      */
     private fun identify(scene: Scene, trophy: RectPx?, floor: Int): String? {
         val size = scene.frame.size
@@ -77,36 +79,35 @@ internal class OpponentReader(private val finder: IconFinder, private val number
             RectPx(size.width / 4, floor / 4, size.width * 3 / 4, floor)
         }.clampTo(size)
         if (row.width < 40 || row.height < 10) return null
-        val face = face(scene.frame.rgb, row)
-        val before = lastFace
-        val same = before != null && similarity(before, face) >= SAME_FACE
-        before?.release()
-        lastFace = face
-        if (!same) counter++
-        return "opponent-$counter"
+        val picture = Mat()
+        matScope { Imgproc.cvtColor(own(scene.frame.rgb.submat(row.insideOf(scene.frame.rgb).toCv())), picture, Imgproc.COLOR_RGB2GRAY) }
+        val slack = (SLACK * GameUiScale.pixelsPerUnit(size)).toInt()
+        val known = faces.firstOrNull { similarity(it.picture, picture, slack) >= SAME_FACE }
+        val key = known?.key ?: "opponent-${++counter}"
+        known?.let { faces.remove(it); it.picture.release() }
+        faces.addFirst(Face(key, picture))
+        if (faces.size > REMEMBERED) faces.removeLast().picture.release()
+        return key
     }
 
-    private fun face(rgb: Mat, area: RectPx): Mat {
-        val face = Mat()
-        matScope {
-            val gray = mat(); val small = mat()
-            Imgproc.cvtColor(own(rgb.submat(area.insideOf(rgb).toCv())), gray, Imgproc.COLOR_RGB2GRAY)
-            Imgproc.resize(gray, small, FACE, 0.0, 0.0, Imgproc.INTER_AREA)
-            small.convertTo(face, CvType.CV_32F)
-        }
-        return face
-    }
-
-    /** Độ giống nhau, cho phép hàng chữ xê dịch vài pixel giữa hai khung hình. */
-    private fun similarity(a: Mat, b: Mat): Double = matScope {
-        val inner = own(a.submat(2, a.rows() - 2, 6, a.cols() - 6))
+    /**
+     * Độ giống nhau, cho phép xê dịch [slack] pixel mỗi phía: vị trí đo được của icon cúp lệch một hai pixel giữa các lượt nhìn.
+     * Phải so ở nguyên cỡ, vì trên ảnh thu nhỏ chỉ một pixel lệch cũng làm nét chữ khác hẳn.
+     */
+    private fun similarity(a: Mat, b: Mat, slack: Int): Double = matScope {
+        if (a.size() != b.size()) return@matScope 0.0
+        val inner = own(a.submat(slack, a.rows() - slack, slack, a.cols() - slack))
         val result = mat()
         Imgproc.matchTemplate(b, inner, result, Imgproc.TM_CCOEFF_NORMED)
         Core.minMaxLoc(result).maxVal
     }
 
     private companion object {
-        val FACE = Size(250.0, 22.0)
-        const val SAME_FACE = 0.93
+        /** Đơn vị UI. */
+        const val SLACK = 4
+
+        /** Đo trên chữ của game: cùng một người được từ 0,98 dù có vệt sáng chạy qua, tên khác một chữ thì không quá 0,96. */
+        const val SAME_FACE = 0.97
+        const val REMEMBERED = 3
     }
 }

@@ -60,6 +60,9 @@ class Journal {
 
     /** Các nút không bao giờ được chạm: tốn đá quý, tốn tiền thật hoặc dẫn vào cửa hàng. */
     val forbidden = ArrayList<String>()
+
+    /** Những nút đó đã có ngón tay đặt lên, nhưng ngón tay rút ra nên nút không được nhấn. */
+    val escaped = ArrayList<String>()
     val points = ArrayList<Pair<Float, Float>>()
 }
 
@@ -81,7 +84,17 @@ class World(private val now: () -> Long) {
     var scene = Scene.LOADING
         private set
     private var since = 0L
-    private var returnTo = Scene.CASTLE
+
+    /** Màn hình đang dở khi một sự cố chen vào. */
+    var returnTo = Scene.CASTLE
+        private set
+
+    /** Màn hình ngay trước màn hình đang hiện. */
+    var before = Scene.LOADING
+        private set
+
+    /** Gọi mỗi khi đổi màn hình, để hình vẽ không chậm hơn luật chơi. */
+    var onChange: () -> Unit = {}
 
     var gold = 50_000; private set
     var food = 9_000; private set
@@ -117,7 +130,8 @@ class World(private val now: () -> Long) {
         searches = 0
         castleVisits = 0
         gold = 50_000; food = next.food; pearls = 340
-        show(first)
+        returnTo = Scene.CASTLE
+        if (first == Scene.BATTLE) beginBattle() else show(first)
     }
 
     /** Chen một sự cố vào giữa chừng; nút trong đó đưa về màn hình đang dở. */
@@ -127,8 +141,10 @@ class World(private val now: () -> Long) {
     }
 
     private fun show(next: Scene) {
+        before = scene
         scene = next
         since = now()
+        onChange()
         when (next) {
             Scene.CASTLE -> {
                 castleVisits++
@@ -147,7 +163,7 @@ class World(private val now: () -> Long) {
             Scene.CONNECTING -> if (t > scenario.loadingMs) show(Scene.CASTLE)
             Scene.SEARCHING -> if (t > scenario.loadingMs) { opponent = searches++; show(Scene.OPPONENT) }
             Scene.BATTLE_LOADING -> if (t > scenario.loadingMs) beginBattle()
-            Scene.BATTLE -> fight(t)
+            Scene.BATTLE -> { advance(); judge(t) }
             else -> Unit
         }
     }
@@ -164,10 +180,12 @@ class World(private val now: () -> Long) {
 
     /** Ngón tay đang giữ theo hướng [degrees], hoặc `null` khi không chạm vào mặt đất. */
     fun steer(degrees: Float?) {
+        if (scene == Scene.BATTLE) advance()
         heading = degrees
     }
 
-    private fun fight(battleMs: Long) {
+    /** Hero đi tiếp theo hướng đang giữ, tính đúng tới lúc này dù hình được vẽ thưa. */
+    private fun advance() {
         val seconds = (now() - lastTick) / 1_000f
         lastTick = now()
         heading?.let { degrees ->
@@ -181,6 +199,9 @@ class World(private val now: () -> Long) {
             }
         }
         health -= scenario.damagePerSecond * seconds
+    }
+
+    private fun judge(battleMs: Long) {
         when {
             health <= 0f -> show(Scene.REVIVE)
             travelled >= scenario.roadLength -> finish(won = true)
@@ -217,8 +238,14 @@ class World(private val now: () -> Long) {
             Press.GIVE_UP -> toCastle()
             Press.RECONNECT -> show(Scene.CONNECTING)
             Press.CLOSE_OFFER -> show(returnTo)
-            Press.SHOP, Press.RESURRECT, Press.TRY_AGAIN, Press.BUY -> journal.forbidden += button.name
+            in COSTLY -> journal.forbidden += button.name
+            else -> Unit
         }
+    }
+
+    /** Ngón tay đã đặt lên [button] nhưng rút ra mà không nhấn. */
+    fun leave(button: Press) {
+        if (button in COSTLY) journal.escaped += button.name
     }
 
     /** Rương lẻ cho ngọc tím, rương chẵn cho đồ vật; tới lượt [Scenario.trapAt] thì là bẫy. */
@@ -251,6 +278,7 @@ class World(private val now: () -> Long) {
         const val RETRY_PRICE = 5
         const val CHEST_PEARLS = 3
         const val HEAL_SLOT = 0
+        private val COSTLY = setOf(Press.SHOP, Press.RESURRECT, Press.TRY_AGAIN, Press.BUY)
 
         /** Góc từ hero tới ngón tay; `null` khi chạm quá sát hero để biết hướng. */
         fun headingTo(dx: Float, dy: Float): Float? =

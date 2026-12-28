@@ -52,7 +52,8 @@ class ControlProvider : ContentProvider() {
         putInt("battles", j.battles); putInt("wins", j.wins); putInt("losses", j.losses); putInt("loops", j.loops)
         putInt("chests", j.chests); putInt("reopenedChests", j.reopenedChests)
         putInt("troops", j.troops); putInt("spells", j.spells); putInt("wastedSlotTaps", j.wastedSlotTaps)
-        putStringArrayList("forbidden", ArrayList(j.forbidden))
+        putFloat("travelled", sharedWorld.travelled); putFloat("health", sharedWorld.health)
+        putStringArrayList("forbidden", ArrayList(j.forbidden)); putStringArrayList("escaped", ArrayList(j.escaped))
         putFloatArray("points", j.points.flatMap { listOf(it.first, it.second) }.toFloatArray())
         putInt("gold", sharedWorld.gold); putInt("food", sharedWorld.food); putInt("pearls", sharedWorld.pearls); putInt("gems", sharedWorld.gems)
     }

@@ -7,6 +7,8 @@ Bản đầu tiên.
 - Vòng farm đầy đủ: mở game, tìm đối thủ, đọc chỉ số, đánh hoặc bỏ qua, điều khiển trận, nhận thưởng, mở rương miễn phí, ghi thống kê, lặp lại.
 - Lọc đối thủ theo khoảng 0 đến 500, hai cách đọc số độc lập phải khớp nhau trên nhiều khung hình.
 - Danh sách cho phép với từng nút bấm; không có đường nào tiêu đá quý hay tiền thật.
+- Nhìn lại trước khi nhấc tay: màn hình đổi trong lúc app đang chạm thì app rút tay ra, không bấm nhầm nút vừa hiện.
+- Chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game.
 - Chạy thử (Dry Run) bật sẵn, Kiểm tra nhận diện, dừng khẩn cấp.
 - Cửa sổ nổi kéo được, tự tránh chỗ sắp chạm, tự về mép trái khi che thứ app cần đọc.
 - Căn chỉnh trên điện thoại: khoanh vùng, cắt ảnh mẫu, thử đọc số, đo độ chính xác, xuất và nhập cấu hình.

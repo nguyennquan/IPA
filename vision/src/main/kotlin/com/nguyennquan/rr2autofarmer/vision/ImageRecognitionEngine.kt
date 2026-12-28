@@ -39,14 +39,31 @@ class ImageRecognitionEngine(
     private val opponents = OpponentReader(finder, numbers)
     private val resources = ResourceReader(finder, numbers, calibration)
     private val battle = BattleReader(icons, digits, calibration)
+    private val guard = AnchorGuard()
     private var lastTextMs = Long.MIN_VALUE / 2
 
     override fun close() {
         opponents.close()
         battle.close()
+        guard.close()
     }
 
-    suspend fun recognize(frame: Frame, request: ObservationRequest): ScreenObservation {
+    suspend fun recognize(frame: Frame, request: ObservationRequest): ScreenObservation = look(frame, request).also {
+        if (it.screen in OUTSIDE_BATTLE) battle.isOver()
+        guard.remember(frame, it)
+    }
+
+    /**
+     * Nhìn lại [anchor] của lần nhận diện gần nhất mà không đọc chữ. [pressed] là khi ngón tay đang đặt trên chính nó;
+     * nếu không, nó chỉ làm chứng rằng trận đấu còn đang chạy.
+     */
+    fun stillThere(anchor: DetectedElement, pressed: Boolean, frame: Frame): Boolean {
+        val there = guard.isStillThere(anchor, pressed, frame)
+        if (there && anchor.element == UiElement.PAUSE_BUTTON) battle.glance(frame)
+        return there
+    }
+
+    private suspend fun look(frame: Frame, request: ObservationRequest): ScreenObservation {
         if (isBlack(frame)) return ScreenObservation(frame.id, frame.timeMs, frame.size, ScreenKind.BLACK, 1f)
         if (request.battleHud && frame.timeMs - lastTextMs < TEXT_INTERVAL_IN_BATTLE_MS) {
             findPause(frame)?.let { return inBattle(frame, it.score, listOf(DetectedElement(UiElement.PAUSE_BUTTON, it.bounds, it.score))) }
@@ -114,11 +131,11 @@ class ImageRecognitionEngine(
         val matched = templates.filter { it.first == CalibrationRegion.CHEST }.map { it.second.bounds }.filter { m -> drawn.none { it.intersects(m) } }
         return (drawn + matched).filterNot { scene.frame.covers(it) }.map { area ->
             val cost = prices.within(scene, area).cost
-            DetectedElement(UiElement.CHEST, area, CHEST_CONFIDENCE, if (cost == Cost.None) Cost.Free else cost, look = look(scene.frame, area))
+            DetectedElement(UiElement.CHEST, area, CHEST_CONFIDENCE, if (cost == Cost.None) Cost.Free else cost, look = appearance(scene.frame, area))
         }
     }
 
-    private fun look(frame: Frame, area: RectPx): Look = matScope {
+    private fun appearance(frame: Frame, area: RectPx): Look = matScope {
         val small = mat()
         Imgproc.resize(own(frame.rgb.submat(area.insideOf(frame.rgb).toCv())), small, Size(LOOK_SIDE, LOOK_SIDE), 0.0, 0.0, Imgproc.INTER_AREA)
         val bytes = ByteArray((small.total() * small.elemSize()).toInt()).also { small.get(0, 0, it) }
@@ -144,6 +161,9 @@ class ImageRecognitionEngine(
         // Vị trí rương do người dùng vẽ và màn hình đã được tiêu đề xác nhận.
         const val CHEST_CONFIDENCE = 0.9f
         const val LOOK_SIDE = 8.0
+
+        /** Màn hình chỉ có khi trận đã xong. Hộp hồi sinh, bảng tạm dừng và một khung hình lạ thì vẫn thuộc về trận đang đánh. */
+        val OUTSIDE_BATTLE = ScreenKind.entries.toSet() - setOf(ScreenKind.BATTLE, ScreenKind.BATTLE_PAUSED, ScreenKind.REVIVE, ScreenKind.POPUP, ScreenKind.UNKNOWN, ScreenKind.BLACK)
 
         val MAY_HAVE_PRICE = setOf(
             UiElement.ATTACK_BUTTON, UiElement.NEXT_OPPONENT_BUTTON, UiElement.CONTINUE_BUTTON, UiElement.COLLECT_BUTTON, UiElement.CLAIM_BUTTON,

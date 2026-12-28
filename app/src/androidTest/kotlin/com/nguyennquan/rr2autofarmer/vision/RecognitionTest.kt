@@ -116,6 +116,9 @@ class RecognitionTest {
         rig.run(FarmCommand.CLOSE)
         awaitTrue("phiên trước kết thúc", 20) { rig.app.capture.geometry.value == null }
         Phone.resize(long, short)
+        // Hệ thống đóng hộp thoại xin ghi màn hình nếu nó mở ra trong lúc các cửa sổ còn đang đổi cỡ.
+        awaitTrue("cửa sổ trò chơi phủ kín $long x $short", 20) { Phone.frontWindow()?.let { it.width() == long && it.height() == short } == true }
+        Phone.settle()
         rig.start(FarmCommand.PROBE)
     }
 

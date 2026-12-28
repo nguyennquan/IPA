@@ -52,7 +52,7 @@ class HeroController(private val frame: FrameSize, private val initialHeadingDeg
         val margin = frame.height * MARGIN
         return PointPx(
             (hero.x + (radius * cos(radians)).toFloat()).coerceIn(margin, frame.width - margin),
-            (hero.y - (radius * sin(radians)).toFloat()).coerceIn(margin, frame.height - margin),
+            (hero.y - (radius * sin(radians)).toFloat()).coerceIn(margin, frame.height * LOWEST),
         )
     }
 
@@ -70,6 +70,9 @@ class HeroController(private val frame: FrameSize, private val initialHeadingDeg
 
         /** Không chạm sát mép, nơi Android dành cho cử chỉ của hệ thống. */
         private const val MARGIN = 0.07f
+
+        /** Các nút của hộp hồi sinh nằm sát mép dưới, nên ngón dẫn hero không bao giờ xuống tới đó. */
+        private const val LOWEST = 0.72f
         private val SWEEP = floatArrayOf(45f, -45f, 90f, -90f, 135f, -135f, 180f, 0f)
     }
 }

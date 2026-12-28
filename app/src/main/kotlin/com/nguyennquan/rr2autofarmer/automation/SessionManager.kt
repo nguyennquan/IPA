@@ -9,6 +9,7 @@ import com.nguyennquan.rr2autofarmer.overlay.FloatingOverlay
 import com.nguyennquan.rr2autofarmer.settings.SettingsRepository
 import com.nguyennquan.rr2autofarmer.statistics.SessionHistory
 import com.nguyennquan.rr2autofarmer.statistics.SessionStats
+import com.nguyennquan.rr2autofarmer.vision.DetectedElement
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.RecognitionManager
 import com.nguyennquan.rr2autofarmer.vision.Recognizer
@@ -185,6 +186,11 @@ class SessionManager(
         override suspend fun observe(request: ObservationRequest): ScreenObservation? =
             capture.withFrame(now(), overlay::hiddenAreas) { recognizer.recognize(it, request) }
 
+        override suspend fun stillThere(anchor: DetectedElement, pressed: Boolean): Boolean {
+            capture.awaitNewPicture(NEW_PICTURE_MS)
+            return capture.withFrame(now(), overlay::hiddenAreas) { recognizer.stillThere(anchor, pressed, it) } ?: false
+        }
+
         override fun clearView(): Boolean = overlay.stepAside()
     }
 
@@ -235,6 +241,9 @@ class SessionManager(
 
     private companion object {
         const val VEIL_MS = 400L
+
+        /** Máy vẽ chậm tới mấy khung hình mỗi giây vẫn kịp có ảnh mới trong khoảng này. */
+        const val NEW_PICTURE_MS = 250L
         const val UNKNOWNS_BEFORE_MOVING = 3
         const val NOTICE_MS = 6_000L
     }

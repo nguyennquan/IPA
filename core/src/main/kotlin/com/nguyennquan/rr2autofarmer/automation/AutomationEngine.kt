@@ -23,6 +23,7 @@ import com.nguyennquan.rr2autofarmer.recovery.Problem
 import com.nguyennquan.rr2autofarmer.settings.FarmSettings
 import com.nguyennquan.rr2autofarmer.statistics.DisplayText
 import com.nguyennquan.rr2autofarmer.statistics.StatisticsManager
+import com.nguyennquan.rr2autofarmer.vision.DetectedElement
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.UiElement
@@ -81,8 +82,10 @@ class AutomationEngine(
     private var recoveryStreak = 0
     private var noFrameSinceMs: Long? = null
     private var homeSinceMs: Long? = null
+    private var awaySinceMs: Long? = null
     private var battleFrameMs = 0L
     private var lastDryRun = "" to Long.MIN_VALUE / 2
+    private var wouldHalt: Step.WouldHalt? = null
 
     val snapshot: StateFlow<EngineSnapshot> = state.asStateFlow()
     val statistics: StatisticsManager get() = session.statistics
@@ -139,6 +142,7 @@ class AutomationEngine(
                 recoveryStreak = 0
                 noFrameSinceMs = null
                 homeSinceMs = null
+                awaySinceMs = null
                 session.unknownSinceMs = null
                 statistics.resume()
                 state.update { it.copy(cause = null, message = "") }
@@ -172,6 +176,8 @@ class AutomationEngine(
         session.device = device.status()
         val verdict = safety.checkDevice(session.device, current)
         if (verdict != DeviceVerdict.Relaunch && homeSinceMs != null) cancelReopening()
+        if (verdict == DeviceVerdict.Pause(HaltCause.GAME_NOT_FOREGROUND) && mayComeBack()) return delay(AWAY_CHECK_MS)
+        awaySinceMs = null
         when (verdict) {
             DeviceVerdict.Ok -> Unit
             DeviceVerdict.Relaunch -> return reopenGame()
@@ -196,6 +202,7 @@ class AutomationEngine(
     }
 
     private suspend fun execute(current: GameState, step: Step) {
+        if (step !is Step.WouldHalt) forgetWouldHalt()
         when (step) {
             is Step.Wait -> delay(step.ms ?: tickMs(current))
             is Step.Go -> go(step.to, step.reason, step.problem)
@@ -204,6 +211,7 @@ class AutomationEngine(
             Step.Launch -> launchGame()
             is Step.Retry -> retry(current, step.reason)
             is Step.Halt -> halt(step.cause, step.message, step.resumable)
+            is Step.WouldHalt -> tellWouldHalt(current, step)
         }
     }
 
@@ -244,7 +252,11 @@ class AutomationEngine(
         }
         if (!mayTouch()) return
         write(LogLevel.INFO, "Nhấn $place, độ tin cậy ${(step.target.confidence * 100).toInt()}%")
-        if (!gestures.perform(Gesture.Tap(at))) return retry(current, "hệ thống không thực hiện được cử chỉ")
+        when (touch(Gesture.Tap(at), step.target, pressed = true)) {
+            GestureResult.DONE -> Unit
+            GestureResult.WITHDRAWN -> return retry(current, "\"${element.label}\" đổi khác ngay lúc sắp nhấn nên đã rút tay")
+            GestureResult.REFUSED -> return retry(current, "hệ thống không thực hiện được cử chỉ")
+        }
         gate.onTapped(element, now())
         step.onDone()
         step.next?.let { machine.transition(it, "đã nhấn ${element.label}") }
@@ -269,18 +281,26 @@ class AutomationEngine(
     }
 
     private suspend fun fight(step: Step.Fight) {
+        val pause = session.observation?.find(UiElement.PAUSE_BUTTON)
         when {
             settings.dryRunMode -> explain(step.summary, 5_000)
-            !mayTouch() -> Unit
-            gestures.perform(step.gesture) -> {
-                write(LogLevel.DEBUG, "Chiến đấu: ${step.summary}")
-                step.onDone()
+            pause == null || !mayTouch() -> Unit
+            else -> when (touch(step.gesture, pause, pressed = false)) {
+                GestureResult.DONE -> {
+                    write(LogLevel.DEBUG, "Chiến đấu: ${step.summary}")
+                    step.onDone()
+                }
+                GestureResult.WITHDRAWN -> write(LogLevel.DEBUG, "Không còn trong trận nên đã rút tay")
+                GestureResult.REFUSED -> write(LogLevel.DEBUG, "Cử chỉ chiến đấu bị hủy")
             }
-            else -> write(LogLevel.DEBUG, "Cử chỉ chiến đấu bị hủy")
         }
         machine.transition(GameState.IN_BATTLE, "hết nhịp")
         delay((tickMs(GameState.IN_BATTLE) - (now() - battleFrameMs)).coerceAtLeast(MIN_BATTLE_GAP_MS))
     }
+
+    /** Từ lúc nhận diện tới lúc chạm có thể đã có hộp thoại mở ra, nên chỉ nhấc tay tại chỗ khi [anchor] còn nguyên. */
+    private suspend fun touch(gesture: Gesture, anchor: DetectedElement, pressed: Boolean): GestureResult =
+        gestures.perform(gesture) { !handsOff && observer.stillThere(anchor, pressed) }
 
     /** Kiểm tra lần cuối sát lúc chạm: game vẫn ở trước và chưa có lệnh dừng khẩn cấp. */
     private fun mayTouch(): Boolean = !handsOff && device.status().let { it.gameInForeground && it.accessibilityReady && !it.locked }
@@ -292,6 +312,15 @@ class AutomationEngine(
         write(LogLevel.INFO, "Mở Royal Revolt 2")
         if (!launcher.launch()) return halt(HaltCause.GAME_NOT_INSTALLED, HaltCause.GAME_NOT_INSTALLED.label, resumable = false)
         delay(LAUNCH_WAIT_MS)
+    }
+
+    /**
+     * Game vừa rời khỏi phía trước. Lúc chuyển sang màn hình khác, hệ thống có một khoảng không báo cửa sổ nào ở trước; người
+     * dùng cũng có thể chỉ liếc qua thông báo. Trong lúc chờ, app không nhìn và không chạm gì.
+     */
+    private fun mayComeBack(): Boolean {
+        val since = awaySinceMs ?: now().also { awaySinceMs = it }
+        return now() - since < AWAY_LIMIT_MS
     }
 
     /**
@@ -336,14 +365,33 @@ class AutomationEngine(
 
     private suspend fun halt(cause: HaltCause, message: String, resumable: Boolean) {
         gestures.cancel()
-        if (cause == HaltCause.UNKNOWN_SCREEN && settings.saveDiagnosticScreenshots) {
-            diagnostics.save("man-hinh-la")?.let { write(LogLevel.INFO, "Đã lưu ảnh chẩn đoán trong máy: $it") }
-        }
+        keepPicture(cause)
         statistics.pause()
         if (cause !in expectedEndings) statistics.error(message)
         // Người dùng biết vì sao họ bấm dừng; dòng lý do chỉ dành cho những lần app tự dừng.
         state.update { it.copy(cause = cause, message = if (cause == HaltCause.USER) "" else message) }
         machine.transition(if (resumable) GameState.PAUSED else GameState.STOPPED, message)
+    }
+
+    private suspend fun keepPicture(cause: HaltCause) {
+        if (cause != HaltCause.UNKNOWN_SCREEN || !settings.saveDiagnosticScreenshots) return
+        diagnostics.save("man-hinh-la")?.let { write(LogLevel.INFO, "Đã lưu ảnh chẩn đoán trong máy: $it") }
+    }
+
+    private suspend fun tellWouldHalt(current: GameState, step: Step.WouldHalt) {
+        if (wouldHalt != step) {
+            wouldHalt = step
+            write(LogLevel.INFO, "[DRY RUN] Sẽ tạm dừng: ${step.message}")
+            state.update { it.copy(message = step.message) }
+            keepPicture(step.cause)
+        }
+        delay(tickMs(current))
+    }
+
+    private fun forgetWouldHalt() {
+        if (wouldHalt == null) return
+        wouldHalt = null
+        state.update { it.copy(message = "") }
     }
 
     // --- ghi nhận ---
@@ -404,6 +452,8 @@ class AutomationEngine(
         const val SETTLE_MS = 700L
         const val RETRY_MS = 1_000L
         const val LAUNCH_WAIT_MS = 4_000L
+        const val AWAY_LIMIT_MS = 2_000L
+        const val AWAY_CHECK_MS = 250L
         const val REOPEN_AFTER_MS = 10_000L
         const val NO_FRAME_LIMIT_MS = 8_000L
         const val SLOW_LOOK_MS = 2_000L

@@ -72,7 +72,14 @@ class SimulatedGame(
     /** Nhấn Tấn công chỉ hiện một hộp thoại lạ thay vì vào trận. */
     var attackRefused = false
     var heroFallsAt: Long? = null
+
+    /** Nút của hộp hồi sinh và của màn hình kết quả nằm đúng chỗ ngón tay hay chạm trong trận: trên các ô quân, ô phép và quanh hero. */
+    var buttonsUnderFingers = false
     var throwOnObserve = false
+
+    /** Chừng này lượt nhìn đầu tiên vào mỗi đối thủ, bộ nhận diện tưởng mỗi lượt là một người khác. */
+    var unsteadyLooks = 0
+    private var looksAtOpponent = 0
 
     /** Thời gian máy cần để nhận diện một khung hình. */
     var lookMs = 0L
@@ -97,8 +104,11 @@ class SimulatedGame(
 
     fun button(e: UiElement, x: Int, cost: Cost = Cost.None) = DetectedElement(e, RectPx(x, 600, x + 80, 660), 0.95f, cost)
 
+    private fun wide(e: UiElement, cost: Cost = Cost.None) = DetectedElement(e, RectPx(300, 80, 1260, 710), 0.95f, cost)
+
     fun show(next: ScreenKind) {
         screen = next
+        looksAtOpponent = 0
         since = now()
     }
 
@@ -142,11 +152,11 @@ class SimulatedGame(
         ScreenKind.MAIN_MENU -> listOf(button(UiElement.BATTLE_BUTTON, 1100), button(UiElement.SHOP_BUTTON, 100))
         ScreenKind.POPUP -> listOf(button(UiElement.CLOSE_BUTTON, 1150))
         ScreenKind.OPPONENT -> listOf(button(UiElement.ATTACK_BUTTON, 900, attackCost), button(UiElement.NEXT_OPPONENT_BUTTON, 500, Cost.Gold(75)), button(UiElement.CLOSE_BUTTON, 1150))
-        ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT, ScreenKind.REWARD -> listOf(button(UiElement.CONTINUE_BUTTON, 600))
+        ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT, ScreenKind.REWARD -> listOf(if (buttonsUnderFingers) wide(UiElement.CONTINUE_BUTTON) else button(UiElement.CONTINUE_BUTTON, 600))
         ScreenKind.CHAMBER_OF_FORTUNE -> if (chestsRecognised) (0 until chests).map(::chestAt) else emptyList()
         ScreenKind.CHAMBER_TRAP -> listOf(button(UiElement.TRY_AGAIN_FOR_GEMS_BUTTON, 700, Cost.Gems(5)), button(UiElement.GIVE_UP_BUTTON, 400))
         ScreenKind.ITEM_FOUND -> listOf(button(UiElement.KEEP_BUTTON, 400), button(UiElement.SELL_BUTTON, 700))
-        ScreenKind.REVIVE -> listOf(button(UiElement.RESURRECT_BUTTON, 700, Cost.Gems(20)), button(UiElement.RETREAT_BUTTON, 400))
+        ScreenKind.REVIVE -> listOf(if (buttonsUnderFingers) wide(UiElement.RESURRECT_BUTTON, Cost.Gems(20)) else button(UiElement.RESURRECT_BUTTON, 700, Cost.Gems(20)), button(UiElement.RETREAT_BUTTON, if (buttonsUnderFingers) 100 else 400))
         ScreenKind.BATTLE -> listOf(button(UiElement.PAUSE_BUTTON, 20))
         ScreenKind.BATTLE_PAUSED -> listOf(button(UiElement.RESUME_BUTTON, 700), button(UiElement.RETREAT_BUTTON, 400))
         else -> emptyList()
@@ -176,18 +186,38 @@ class SimulatedGame(
             troops = (1..3).map { SlotState(it, RectPx(300 + 100 * it, 640, 380 + 100 * it, 700), t % 3_000 < 1_500, 0.95f) },
             spells = (1..3).map { SlotState(it, RectPx(800 + 100 * it, 640, 880 + 100 * it, 700), t % 7_000 < 1_000, 0.95f) },
         ) else null
+        val key = if (kind != ScreenKind.OPPONENT) null else if (looksAtOpponent++ < unsteadyLooks) "opponent-$opponent-$looksAtOpponent" else "opponent-$opponent"
         val seenAt = now()
         delay(lookMs)
-        return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements, numbers, hud, if (kind == ScreenKind.OPPONENT) "opponent-$opponent" else null)
+        return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements, numbers, hud, key)
     }
 
-    override suspend fun perform(gesture: Gesture): Boolean {
+    /** Số lần app rút tay ra vì thấy màn hình đã đổi. */
+    var withdrawn = 0
+
+    /** Hình của nút luôn khác đi khi bị ngón tay nhấn, nên lần nhìn lại nào cũng thấy không giống. */
+    var looksDifferentWhenPressed = false
+
+    override suspend fun stillThere(anchor: DetectedElement, pressed: Boolean): Boolean {
+        advance()
+        return !looksDifferentWhenPressed && elements().any { it.element == anchor.element && it.bounds == anchor.bounds && it.cost == anchor.cost }
+    }
+
+    /** Như game thật: một nút chỉ được nhấn khi ngón tay đặt xuống trên nó rồi nhấc lên cũng trên nó. */
+    override suspend fun perform(gesture: Gesture, stillRight: suspend () -> Boolean): GestureResult {
         gestures++
-        when (gesture) {
-            is Gesture.Tap -> elements().firstOrNull { it.bounds.contains(gesture.at) }?.let(::press)
-            is Gesture.Combat -> slotTaps += gesture.taps.size
-        }
-        return true
+        advance()
+        val fingers = when (gesture) { is Gesture.Tap -> listOf(gesture.at); is Gesture.Combat -> listOfNotNull(gesture.move.to, gesture.slot) }
+        val pressed = fingers.mapNotNull { at -> elements().firstOrNull { it.bounds.contains(at) } }
+        val slotUnderFinger = gesture is Gesture.Combat && gesture.slot != null && screen == ScreenKind.BATTLE
+        delay(150)
+        if (!stillRight()) { withdrawn++; return GestureResult.WITHDRAWN }
+        advance()
+        val shown = elements()
+        pressed.filter { it in shown }.forEach(::press)
+        if (slotUnderFinger) slotTaps++
+        if (gesture is Gesture.Combat) delay(400)
+        return GestureResult.DONE
     }
 
     private fun openChest(index: Int) {

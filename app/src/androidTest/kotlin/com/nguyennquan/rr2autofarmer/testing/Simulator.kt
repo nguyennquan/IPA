@@ -48,6 +48,10 @@ class Journal(private val b: Bundle) {
     val wastedSlotTaps: Int get() = b.getInt("wastedSlotTaps")
     /** Nút tốn đá quý, tốn tiền hoặc dẫn vào cửa hàng đã bị chạm. */
     val forbidden: List<String> get() = b.getStringArrayList("forbidden").orEmpty()
+    /** Các nút như trên đã có ngón tay của app đặt lên nhưng được rút ra kịp, nên không bị nhấn. */
+    val escaped: List<String> get() = b.getStringArrayList("escaped").orEmpty()
+    /** Quãng đường hero đã đi trong trận đang đánh, theo đơn vị UI. */
+    val travelled: Float get() = b.getFloat("travelled")
     val points: List<PointPx> get() = b.getFloatArray("points")!!.toList().chunked(2) { PointPx(it[0], it[1]) }
     val gold: Int get() = b.getInt("gold")
     val food: Int get() = b.getInt("food")

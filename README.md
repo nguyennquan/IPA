@@ -97,7 +97,7 @@ Việc này không chạm vào game.
 1. Mục **Điều khiển**, bấm **Kiểm tra nhận diện**. Game mở ra, cửa sổ nổi cho biết app đang thấy màn hình nào và đọc được số gì.
 2. Tự tay đi qua các màn hình: lâu đài, đối thủ, trong trận, kết quả, rương. So điều app báo với điều bạn thấy.
 3. Chỗ nào app nhận sai thì chụp ảnh và căn chỉnh theo [CALIBRATION.md](CALIBRATION.md).
-4. Để nguyên **Chạy thử (Dry Run)**, bấm **Bắt đầu** và đọc mục **Nhật ký**: app ghi lại việc nó định làm mà không chạm.
+4. Để nguyên **Chạy thử (Dry Run)**, bấm **Bắt đầu** và đọc mục **Nhật ký**: app ghi lại việc nó định làm mà không chạm. Gặp màn hình chưa nhận ra, cửa sổ nổi hiện "Màn hình lạ, chưa nhận ra" và app nhìn tiếp trong lúc bạn tự bấm qua.
 
 ### 7. Chạy thật
 

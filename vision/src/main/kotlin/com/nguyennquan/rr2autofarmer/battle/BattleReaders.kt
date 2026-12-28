@@ -115,33 +115,47 @@ class CameraMotionEstimator : AutoCloseable {
         if (window.size() != current.size()) Imgproc.createHanningWindow(window, current.size(), CvType.CV_32F)
         val response = DoubleArray(1)
         val shift = Imgproc.phaseCorrelate(before, current, window, response)
-        val real = backgroundMoved(before, current, shift.x, shift.y)
+        val measured = CameraMotion((shift.x * shrink).toFloat(), (shift.y * shrink).toFloat(), response[0].coerceIn(0.0, 1.0).toFloat())
+        // Không có chỗ nào khớp thì phép đo vẫn trả về một con số, có khi lớn hơn cả khung hình.
+        val possible = abs(shift.x) < current.cols() / 2 && abs(shift.y) < current.rows() / 2
+        val motion = if (measured.isMoving && possible && backgroundMoved(before, current, shift.x, shift.y)) measured
+        else CameraMotion(0f, 0f, measured.confidence, tooFar = isAnotherPlace(before, current))
         before.release()
-        val confidence = response[0].coerceIn(0.0, 1.0).toFloat()
-        return if (real) CameraMotion((shift.x * shrink).toFloat(), (shift.y * shrink).toFloat(), confidence) else CameraMotion(0f, 0f, confidence)
+        return motion
     }
 
     /** Hero và quân chạy trên nền đứng yên cũng tạo đỉnh tương quan; chỉ tin khi đa số các ô nền cùng dịch theo. */
-    private fun backgroundMoved(before: Mat, current: Mat, dx: Double, dy: Double): Boolean {
-        if (abs(dx) < 0.3 && abs(dy) < 0.3) return false
-        return matScope {
-            val shifted = mat(); val withShift = mat(); val without = mat()
-            val matrix = own(Mat.eye(2, 3, CvType.CV_64F)).apply { put(0, 2, dx); put(1, 2, dy) }
-            Imgproc.warpAffine(before, shifted, matrix, before.size(), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE)
-            Core.absdiff(shifted, current, withShift)
-            Core.absdiff(before, current, without)
-            var better = 0
-            for (row in 0 until ROWS) for (column in 0 until COLUMNS) {
-                val cell = Rect(column * current.cols() / COLUMNS, row * current.rows() / ROWS, current.cols() / COLUMNS, current.rows() / ROWS)
-                if (Core.mean(own(withShift.submat(cell))).`val`[0] < Core.mean(own(without.submat(cell))).`val`[0] * 0.9) better++
-            }
-            better * 2 > ROWS * COLUMNS
+    private fun backgroundMoved(before: Mat, current: Mat, dx: Double, dy: Double): Boolean = matScope {
+        val shifted = mat(); val withShift = mat(); val without = mat()
+        val matrix = own(Mat.eye(2, 3, CvType.CV_64F)).apply { put(0, 2, dx); put(1, 2, dy) }
+        Imgproc.warpAffine(before, shifted, matrix, before.size(), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE)
+        Core.absdiff(shifted, current, withShift)
+        Core.absdiff(before, current, without)
+        val better = cells(current).count { Core.mean(own(withShift.submat(it))).`val`[0] < Core.mean(own(without.submat(it))).`val`[0] * 0.9 }
+        better * 2 > ROWS * COLUMNS
+    }
+
+    /**
+     * Đi quá xa thì hai khung hình không còn phần nền chung để so, và gần như ô nào cũng là cảnh khác. Hiệu ứng nổ chỉ đổi vài
+     * ô; chớp sáng thì đổi độ sáng chứ không đổi hình, mà phép so này không tính độ sáng.
+     */
+    private fun isAnotherPlace(before: Mat, current: Mat): Boolean = matScope {
+        val score = mat()
+        val different = cells(current).count {
+            Imgproc.matchTemplate(own(current.submat(it)), own(before.submat(it)), score, Imgproc.TM_CCOEFF_NORMED)
+            score.get(0, 0)[0] < SAME_PLACE
         }
+        different * 4 >= ROWS * COLUMNS * 3
+    }
+
+    private fun cells(of: Mat): List<Rect> = List(ROWS * COLUMNS) {
+        Rect(it % COLUMNS * of.cols() / COLUMNS, it / COLUMNS * of.rows() / ROWS, of.cols() / COLUMNS, of.rows() / ROWS)
     }
 
     private companion object {
         const val WORK_WIDTH = 256
         const val ROWS = 3
         const val COLUMNS = 4
+        const val SAME_PLACE = 0.5
     }
 }

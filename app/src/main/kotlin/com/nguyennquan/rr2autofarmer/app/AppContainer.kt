@@ -56,7 +56,7 @@ class AppContainer(
     val sessions by lazy {
         SessionManager(
             scope = scope, settings = settings, recognition = recognition, capture = capture, overlay = overlay, device = device, game = game,
-            gestures = GestureDispatcher({ capture.geometry.value }, overlay::makeWay),
+            gestures = GestureDispatcher({ capture.geometry.value }, overlay),
             snapshots = snapshots, diagnostics = diagnostics, log = log, history = history,
             askForCapture = { CaptureConsentActivity.open(context) }, now = now,
         )

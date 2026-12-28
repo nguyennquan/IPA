@@ -1,9 +1,12 @@
 package com.nguyennquan.rr2autofarmer.overlay
 
+import android.os.SystemClock
 import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
 import com.nguyennquan.rr2autofarmer.accessibility.GestureDispatcher
+import com.nguyennquan.rr2autofarmer.accessibility.OwnWindow
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.Gesture
+import com.nguyennquan.rr2autofarmer.automation.GestureResult
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.testing.Evidence
@@ -22,6 +25,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 /** Cửa sổ nổi hiện trên game nhưng không cản nhận diện và không cản cú chạm của app. */
@@ -34,8 +39,10 @@ class OverlayTest {
     @Before fun look() {
         rig.start(FarmCommand.PROBE)
         awaitTrue("cửa sổ nổi hiện") { overlay.isShown }
-        // Cửa sổ giữ chỗ cũ giữa các phiên, nên test trước có thể đã để nó ở nơi khác.
-        awaitTrue("cửa sổ nổi về chỗ ban đầu", 20) { overlay.stepAside(); overlay.isAside }
+        // Cửa sổ giữ chỗ cũ giữa các phiên, nên test trước có thể đã để nó ở nơi khác hoặc đang mở rộng. Lệnh thu nhỏ có hiệu
+        // lực ngay, còn cửa sổ chỉ co lại ở lượt vẽ sau, nên phải chờ chính kích thước của nó.
+        val oneLine = 80 * Phone.context.resources.displayMetrics.density
+        awaitTrue("cửa sổ nổi thu nhỏ ở chỗ ban đầu", 20) { overlay.stepAside(); overlay.isAside && window.height < oneLine }
     }
 
     @After fun restore() = Phone.restoreDisplay()
@@ -47,7 +54,7 @@ class OverlayTest {
 
     @Test fun expandsCollapsesAndDrags() {
         val small = window
-        Phone.tap(PointPx(small.left + small.height / 2f, small.center.y))
+        Phone.tap(expander)
         awaitTrue("mở rộng") { !overlay.collapsed && window.height > small.height * 2 }
         assertTrue("có đủ nút", Phone.find(FarmCommand.STOP.label) != null && Phone.find(FarmCommand.EMERGENCY_STOP.label) != null)
         Evidence.picture("cua-so-noi-mo-rong")
@@ -90,13 +97,38 @@ class OverlayTest {
     @Test fun movesAwayBeforeATapUnderIt() {
         val screen = Phone.size; val middle = PointPx(screen.width / 2f, screen.height / 2f)
         moveTo(middle)
-        val hand = GestureDispatcher({ rig.app.capture.geometry.value }, overlay::makeWay)
-        val frame = rig.app.capture.geometry.value!!.frame
-        val aim = Gesture.Tap(PointPx(frame.width / 2f, frame.height / 2f))
-        assertFalse("phải dời trước rồi mới chạm", runBlocking { hand.perform(aim) })
+        assertEquals("phải dời trước rồi mới chạm", GestureResult.REFUSED, touchTheMiddle())
         awaitTrue("cửa sổ nổi tránh ra") { !window.contains(middle) }
-        assertTrue(runBlocking { hand.perform(aim) })
+        assertEquals(GestureResult.DONE, touchTheMiddle())
         awaitTrue("cú chạm tới được game") { Simulator.journal.touches == 1 }
+    }
+
+    /** App chạm vào giữa màn hình game. [polite] là chờ người dùng bấm xong trong cửa sổ nổi, như app thật vẫn làm. */
+    private fun touchTheMiddle(polite: Boolean = true): GestureResult {
+        val window = if (polite) overlay else object : OwnWindow by overlay { override val isInUse get() = false }
+        val hand = GestureDispatcher({ rig.app.capture.geometry.value }, window)
+        val frame = rig.app.capture.geometry.value!!.frame
+        return runBlocking { hand.perform(Gesture.Tap(PointPx(frame.width / 2f, frame.height / 2f))) { true } }
+    }
+
+    private val expander: PointPx get() = window.let { PointPx(it.left + it.height / 2f, it.center.y) }
+
+    @Test fun theAppWaitsWhileTheUserPressesAButton() {
+        val finger = Phone.press(expander)
+        val touching = CompletableFuture.supplyAsync { touchTheMiddle() }
+        SystemClock.sleep(1_500)
+        assertEquals("app không được chạm khi ngón tay người dùng còn đặt", 0, Simulator.journal.touches)
+        finger.lift()
+        awaitTrue("cú nhấn của người dùng có tác dụng") { !overlay.collapsed }
+        assertEquals(GestureResult.DONE, touching.get(20, TimeUnit.SECONDS))
+        awaitTrue("cú chạm của app tới được game") { Simulator.journal.touches == 1 }
+    }
+
+    @Test fun aPressCutShortByTheAppStillCounts() {
+        val finger = Phone.press(expander)
+        touchTheMiddle(polite = false)
+        awaitTrue("cú nhấn vẫn mở được cửa sổ nổi") { !overlay.collapsed }
+        finger.lift()
     }
 
     @Test fun whatItCoversIsNotRecognisedUntilItMovesBack() {

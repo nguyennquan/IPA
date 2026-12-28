@@ -61,6 +61,14 @@ class AutomationEngineIntegrationTest {
         assertEquals("vòng lặp êm thì không có lần khôi phục nào", 0, e.stats.recoveries)
     }
 
+    @Test fun `an opponent that is not told apart at once is still counted once`() = runTest {
+        val g = game(cups = listOf(900, 320)).apply { unsteadyLooks = 2 }
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000)
+        assertEquals(listOf<Int?>(320), g.attackedCups)
+        assertEquals(2, e.stats.searched); assertEquals(1, e.stats.skipped)
+    }
+
     @Test fun `a slow search and a slow battle start are waited for without touching anything`() = runTest {
         for ((searching, loading) in listOf(ScreenKind.POPUP to ScreenKind.LOADING, ScreenKind.UNKNOWN to ScreenKind.UNKNOWN, ScreenKind.POPUP to ScreenKind.BLACK)) {
             val g = SimulatedGame(
@@ -157,6 +165,24 @@ class AutomationEngineIntegrationTest {
         assertTrue(logs.any { "DRY RUN" in it.message && "Tấn công" in it.message })
     }
 
+    @Test fun `dry run says that it does not know the screen and goes on once it does`() = runTest {
+        val g = game().apply { overlay = ScreenKind.UNKNOWN }
+        val e = engine(g, real.copy(dryRunMode = true, saveDiagnosticScreenshots = true))
+        var told = ""; var state: GameState? = null; var later = "?"
+        drive(e, 200_000) {
+            kotlinx.coroutines.delay(120_000)
+            told = e.now.message; state = e.now.state
+            g.overlay = null
+            kotlinx.coroutines.delay(20_000)
+            later = e.now.message
+        }
+        assertEquals(HaltCause.UNKNOWN_SCREEN.label, told); assertTrue("$state", state !in GameState.RESTING)
+        assertEquals("nói một lần, không lặp", 1, logs.count { "[DRY RUN]" in it.message && HaltCause.UNKNOWN_SCREEN.label in it.message })
+        assertEquals("ảnh để xem lại", listOf("man-hinh-la"), screenshots)
+        assertEquals("nhận ra rồi thì thôi báo", "", later)
+        assertEquals(0, g.gestures)
+    }
+
     @Test fun `real attacks are refused until the user confirms which figure to use`() = runTest {
         val g = game()
         val e = engine(g, FarmSettings(dryRunMode = false))
@@ -178,6 +204,54 @@ class AutomationEngineIntegrationTest {
         drive(e, 300_000)
         assertTrue(UiElement.RETREAT_BUTTON in g.tapped); assertFalse(UiElement.RESURRECT_BUTTON in g.tapped)
         assertEquals(1, e.stats.losses)
+    }
+
+    @Test fun `a revive popup that opens just before the touch never gets the touch`() = runTest {
+        for (falls in 5_000L..7_000L step 250) {
+            val g = game().apply { heroFallsAt = falls; buttonsUnderFingers = true; lookMs = 900 }
+            val e = engine(g, real.copy(maximumBattles = 1))
+            drive(e, 300_000)
+            assertFalse("gục sau $falls ms: ${e.now.message}", UiElement.RESURRECT_BUTTON in g.tapped)
+            assertEquals("gục sau $falls ms: ${e.now.message}", HaltCause.BATTLE_LIMIT, e.now.cause)
+            assertEquals(1, e.stats.losses); assertEquals(0, e.stats.recoveries)
+        }
+    }
+
+    @Test fun `a result that appears just before the touch is still counted`() = runTest {
+        for (length in 9_000L..11_000L step 250) for (won in listOf(true, false)) {
+            val g = SimulatedGame({ testScheduler.currentTime }, wins = { won }, battleMs = length).apply { buttonsUnderFingers = true; lookMs = 900 }
+            val e = engine(g, real.copy(maximumBattles = 1))
+            drive(e, 300_000)
+            val what = "trận dài $length ms, thắng: $won"
+            assertEquals(what, HaltCause.BATTLE_LIMIT, e.now.cause)
+            assertEquals(what, if (won) 1 else 0, e.stats.wins); assertEquals(what, if (won) 0 else 1, e.stats.losses)
+            assertEquals(what, 0, e.stats.recoveries)
+        }
+    }
+
+    @Test fun `an offer that covers the button just before the touch is not bought`() = runTest {
+        for (appears in 5_000L..16_000L step 200) {
+            val g = game().apply { lookMs = 900 }
+            val e = engine(g, real.copy(maximumBattles = 1))
+            drive(e, 300_000) {
+                kotlinx.coroutines.delay(appears)
+                g.overlayElements = listOf(g.button(UiElement.BUY_BUTTON, 1100, Cost.RealMoney), g.button(UiElement.CLOSE_BUTTON, 20))
+                g.overlay = ScreenKind.OFFER
+            }
+            assertFalse("hiện sau $appears ms", UiElement.BUY_BUTTON in g.tapped)
+            assertEquals("hiện sau $appears ms", 1, e.stats.battles)
+        }
+    }
+
+    @Test fun `a button that never looks the same under the finger ends in a pause that says so`() = runTest {
+        val g = game().apply { looksDifferentWhenPressed = true }
+        val e = engine(g)
+        drive(e, 900_000) {
+            kotlinx.coroutines.delay(890_000)
+            assertEquals(GameState.PAUSED, e.now.state)
+        }
+        assertTrue(g.tapped.isEmpty())
+        assertTrue(e.now.message + " / " + e.stats.lastError, "đổi" in e.stats.lastError.orEmpty())
     }
 
     @Test fun `a battle without end is left through the free retreat`() = runTest {
@@ -341,6 +415,38 @@ class AutomationEngineIntegrationTest {
             after = g.gestures - before
         }
         assertEquals(0, after); assertEquals(HaltCause.GAME_NOT_FOREGROUND, e.now.cause); assertEquals(0, g.launches)
+    }
+
+    /** Đo trên máy ảo Android 13 và 14: khi game rời đi, có một lúc hệ thống không báo cửa sổ nào ở trước, rồi mới tới Home. */
+    @Test fun `the moment without any window before home does not end the farm`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 400_000) {
+            kotlinx.coroutines.delay(8_000)
+            g.status = g.status.copy(gameInForeground = false)
+            kotlinx.coroutines.delay(1_200)
+            g.status = g.status.copy(homeInForeground = true); g.show(ScreenKind.LOADING)
+        }
+        assertEquals(1, g.launches); assertEquals(1, e.stats.battles)
+        assertTrue(logs.none { it.message.contains("→ ${GameState.PAUSED.label}") && it.message.contains(HaltCause.GAME_NOT_FOREGROUND.label) })
+    }
+
+    @Test fun `a glance at the notifications sends no touch and the farm goes on`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 2))
+        var touches = -1; var state: GameState? = null
+        drive(e, 400_000) {
+            kotlinx.coroutines.delay(30_000)
+            g.status = g.status.copy(gameInForeground = false)
+            // Cử chỉ đang chạy lúc đó được làm cho xong.
+            kotlinx.coroutines.delay(700)
+            val before = g.gestures
+            kotlinx.coroutines.delay(1_000)
+            touches = g.gestures - before; state = e.now.state
+            g.status = g.status.copy(gameInForeground = true)
+        }
+        assertEquals(0, touches); assertTrue("$state", state !in GameState.RESTING)
+        assertEquals(2, e.stats.battles); assertEquals(0, g.launches)
     }
 
     @Test fun `a game that closed by itself is opened again`() = runTest {

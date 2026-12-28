@@ -23,6 +23,7 @@ internal object OpenBattleHandler : StateHandler {
             ScreenKind.MAIN_MENU -> observation.find(UiElement.BATTLE_BUTTON)?.let { Step.Tap(it) } ?: Step.Retry("chưa thấy nút Trận chiến")
             ScreenKind.OPPONENT, ScreenKind.POPUP, ScreenKind.UNKNOWN -> {
                 session.pendingSkip = null
+                session.countedOpponent = null
                 Step.Go(GameState.SEARCH_OPPONENT, "đã mở màn hình đối thủ")
             }
             else -> session.follow(state)
@@ -56,10 +57,9 @@ internal object SearchHandler : StateHandler {
             }
             session.statistics.opponentSkipped(skip.goldCost)
             session.pendingSkip = null
+            session.countedOpponent = null
         }
         session.scanner.reset()
-        session.countedOpponent = null
-        session.rereads = 0
         return Step.Go(GameState.READ_OPPONENT_STATS, "đối thủ mới đã hiện")
     }
 }
@@ -71,13 +71,6 @@ internal object ReadOpponentHandler : StateHandler {
     override fun handle(session: FarmSession, state: GameState): Step {
         val observation = session.observation ?: return Step.Wait()
         if (observation.screen != ScreenKind.OPPONENT) return session.follow(state)
-        val key = observation.opponentKey ?: "?"
-        if (session.countedOpponent != key) {
-            session.countedOpponent = key
-            session.rereads = 0
-            session.searchesForBattle++
-            session.statistics.opponentSeen()
-        }
         session.scanner.offer(observation)
         return if (session.scanner.readingCount >= session.settings.framesRequired) Step.Go(GameState.VALIDATE_OPPONENT, "đủ khung hình") else Step.Wait()
     }
@@ -91,6 +84,14 @@ internal object ValidateHandler : StateHandler {
 
     override fun handle(session: FarmSession, state: GameState): Step {
         val settings = session.settings
+        // Đếm ở đây chứ không phải lúc vừa thấy: tới đây mọi lượt đọc đều đã nói về cùng một người.
+        val key = session.scanner.opponentKey ?: "?"
+        if (session.countedOpponent != key) {
+            session.countedOpponent = key
+            session.rereads = 0
+            session.searchesForBattle++
+            session.statistics.opponentSeen()
+        }
         return when (val verdict = session.scanner.verdict()) {
             is OpponentVerdict.Accept -> {
                 session.unreadableStreak = 0

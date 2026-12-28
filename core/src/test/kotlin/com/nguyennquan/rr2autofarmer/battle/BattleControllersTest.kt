@@ -99,12 +99,12 @@ class BattleControllersTest {
 
     // --- hero ---
 
-    @Test fun `the hero target stays inside the playfield`() {
+    @Test fun `the hero target stays inside the playfield and above the row of the revive popup`() {
         for (size in listOf(FrameSize(1280, 720), FrameSize(2400, 1080), FrameSize(1920, 1080))) {
             val c = HeroController(size)
             repeat(40) {
                 val p = c.target(BattleHud(), it * 1_000L)
-                assertTrue("$size $p", p.x >= size.width * 0.12f && p.x <= size.width * 0.88f && p.y >= size.height * 0.12f && p.y <= size.height * 0.80f)
+                assertTrue("$size $p", p.x >= size.width * 0.12f && p.x <= size.width * 0.88f && p.y >= size.height * 0.12f && p.y <= size.height * 0.73f)
             }
         }
     }

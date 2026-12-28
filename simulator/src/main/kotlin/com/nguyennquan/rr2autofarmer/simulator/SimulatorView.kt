@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LightingColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -26,10 +27,29 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
     private val ground = Paint().apply { shader = BitmapShader(gravel(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
     private val groundShift = Matrix()
+    private val dimmed = Paint().apply { colorFilter = LightingColorFilter(Color.rgb(0xA0, 0xA0, 0xA0), 0) }
 
-    /** Ngón tay đang nhấn nút nào, và ngón nào đang dẫn hero. */
-    private val pressed = HashMap<Int, Button>()
+    /** Một ngón tay đang đặt trên thứ nhấn được; [act] chỉ chạy khi nó nhấc lên ngay tại đó. */
+    private class Hold(val on: RectF, val button: Button?, val act: () -> Unit) {
+        var inside = true
+    }
+
+    private val holds = HashMap<Int, Hold>()
+
+    /** Ngón tay đang dẫn hero. */
     private var steering = -1
+
+    private val nextFrame = Runnable(::invalidate)
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        world.onChange = ::postInvalidateOnAnimation
+    }
+
+    override fun onDetachedFromWindow() {
+        world.onChange = {}
+        super.onDetachedFromWindow()
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
         layout = Layout(w, h)
@@ -41,10 +61,11 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     override fun onTouchEvent(event: MotionEvent): Boolean = synchronized(world) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> down(event, event.actionIndex)
-            MotionEvent.ACTION_MOVE -> steer(event)
+            MotionEvent.ACTION_MOVE -> { follow(event); steer(event) }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> up(event, event.actionIndex)
-            MotionEvent.ACTION_CANCEL -> { pressed.clear(); release() }
+            MotionEvent.ACTION_CANCEL -> { holds.clear(); release() }
         }
+        postInvalidateOnAnimation()
         true
     }
 
@@ -57,20 +78,27 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
             world.journal.points += event.getX(index) + at[0] to event.getY(index) + at[1]
             return
         }
-        val button = layout.buttons(world.scene).firstOrNull { it.bounds.contains(x, y) }
+        val hold = under(x, y)
         when {
-            button != null -> pressed[id] = button
-            world.scene == Scene.BATTLE -> battleTouch(event, id, x, y)
-            world.scene == Scene.CHAMBER -> (0 until world.scenario.chests).firstOrNull { layout.chest(it).contains(x, y) }?.let(world::openChest) ?: world.journal.missed++
+            hold != null -> holds[id] = hold
+            world.scene == Scene.BATTLE -> { steering = id; steer(event) }
             else -> world.journal.missed++
         }
     }
 
-    private fun battleTouch(event: MotionEvent, id: Int, x: Float, y: Float) {
-        for (i in world.troops.indices) if (layout.troopSlot(i).contains(x, y)) return world.tapSlot(troop = true, i)
-        for (i in world.spells.indices) if (layout.spellSlot(i).contains(x, y)) return world.tapSlot(troop = false, i)
-        steering = id
-        steer(event)
+    private fun under(x: Float, y: Float): Hold? {
+        layout.buttons(world.scene).firstOrNull { it.bounds.contains(x, y) }?.let { return Hold(it.bounds, it) { world.press(it.press) } }
+        fun first(count: Int, area: (Int) -> RectF, act: (Int) -> Unit) = (0 until count).firstOrNull { area(it).contains(x, y) }?.let { Hold(area(it), null) { act(it) } }
+        return when (world.scene) {
+            Scene.BATTLE -> first(world.troops.size, layout::troopSlot) { world.tapSlot(troop = true, it) } ?: first(world.spells.size, layout::spellSlot) { world.tapSlot(troop = false, it) }
+            Scene.CHAMBER -> first(world.scenario.chests, layout::chest, world::openChest)
+            else -> null
+        }
+    }
+
+    /** Ngón tay trượt ra khỏi nút thì nút không còn được nhấn, trượt trở vào thì lại được. */
+    private fun follow(event: MotionEvent) {
+        for (i in 0 until event.pointerCount) holds[event.getPointerId(i)]?.let { it.inside = it.on.contains(event.getX(i) / layout.pixelsPerUnit, event.getY(i) / layout.pixelsPerUnit) }
     }
 
     private fun steer(event: MotionEvent) {
@@ -82,10 +110,10 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     private fun up(event: MotionEvent, index: Int) {
         val id = event.getPointerId(index)
         if (id == steering) release()
-        val button = pressed.remove(id) ?: return
-        // Nút chỉ có tác dụng khi nhấc tay ngay trên nó và màn hình chưa đổi.
-        val still = layout.buttons(world.scene).any { it.press == button.press }
-        if (still && button.bounds.contains(event.getX(index) / layout.pixelsPerUnit, event.getY(index) / layout.pixelsPerUnit)) world.press(button.press)
+        follow(event)
+        val hold = holds.remove(id) ?: return
+        // Màn hình đã đổi thì thứ dưới ngón tay không còn là thứ đã nhấn xuống.
+        if (hold.inside && under(hold.on.centerX(), hold.on.centerY())?.button?.press == hold.button?.press) hold.act() else hold.button?.let { world.leave(it.press) }
     }
 
     private fun release() {
@@ -95,38 +123,56 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
 
     // --- vẽ ---
 
-    override fun onDraw(canvas: Canvas) = synchronized(world) {
-        world.tick()
-        canvas.save()
-        canvas.scale(layout.pixelsPerUnit, layout.pixelsPerUnit)
-        canvas.draw(world.scene)
-        canvas.restore()
-        postInvalidateDelayed(world.scenario.frameMs)
+    override fun onDraw(canvas: Canvas) {
+        synchronized(world) {
+            world.tick()
+            canvas.save()
+            canvas.scale(layout.pixelsPerUnit, layout.pixelsPerUnit)
+            canvas.draw(world.scene)
+            canvas.restore()
+            removeCallbacks(nextFrame)
+            if (world.sceneMs < FADE_MS) postOnAnimation(nextFrame) else postDelayed(nextFrame, world.scenario.frameMs)
+        }
     }
 
     private fun Canvas.draw(scene: Scene) {
+        save()
         when (scene) {
             Scene.TOUCHPAD -> drawColor(Color.rgb(24, 26, 40))
             Scene.LOADING -> { castle(); caption("Loading") }
             Scene.CONNECTING -> { castle(); caption("Connecting...") }
             Scene.BATTLE_LOADING -> { drawColor(Color.rgb(28, 34, 56)); caption("Loading") }
             Scene.CASTLE -> { castle(); resources() }
-            Scene.SEARCHING -> { castle(); shade(); panel(layout.opponentPanel, Color.rgb(66, 84, 132)); spinner() }
-            Scene.OPPONENT -> { castle(); shade(); opponent() }
             Scene.BATTLE -> battle()
-            Scene.PAUSED -> { battle(); shade(); dialog("Battle paused") }
-            Scene.REVIVE -> { battle(); shade(); dialog("Your hero has fallen") }
-            Scene.VICTORY -> { battle(); shade(); result("VICTORY!", crowns = 3) }
-            Scene.DEFEAT -> { battle(); shade(); result("DEFEAT!", crowns = 0) }
-            Scene.CHAMBER -> { castle(); shade(); chamber() }
-            Scene.ITEM -> { castle(); shade(); dialog("NEW ITEM") }
-            Scene.TRAP -> { castle(); shade(); dialog("Better luck next time") }
-            Scene.CONNECTION_LOST -> { castle(); shade(); dialog("Please check your internet connection") }
-            Scene.OFFER -> { castle(); resources(); shade(); dialog("Special offer!") }
             Scene.STRANGE -> { drawColor(Color.rgb(90, 40, 70)); strange() }
+            Scene.SEARCHING -> popup(over = Scene.CASTLE) { panel(layout.opponentPanel, Color.rgb(66, 84, 132)); spinner() }
+            Scene.OPPONENT -> popup(over = Scene.CASTLE) { opponent() }
+            Scene.PAUSED -> popup(over = Scene.BATTLE) { dialog("Battle paused") }
+            Scene.REVIVE -> popup(over = Scene.BATTLE) { dialog("Your hero has fallen", layout.revive, 30f) }
+            Scene.VICTORY -> popup(over = Scene.BATTLE) { result("VICTORY!", crowns = 3) }
+            Scene.DEFEAT -> popup(over = Scene.BATTLE) { result("DEFEAT!", crowns = 0) }
+            Scene.CHAMBER -> popup(over = Scene.CASTLE) { chamber() }
+            Scene.ITEM -> popup(over = Scene.CASTLE) { dialog("NEW ITEM") }
+            Scene.TRAP -> popup(over = Scene.CASTLE) { dialog("Better luck next time") }
+            Scene.CONNECTION_LOST -> popup(over = world.returnTo) { dialog("Please check your internet connection") }
+            Scene.OFFER -> popup(over = world.returnTo) { dialog("Special offer!") }
         }
         layout.buttons(scene).forEach { button(it) }
+        restore()
     }
+
+    /**
+     * Như trong mã của game: hộp thoại hiện dần trong 133 ms, vừa hiện vừa trượt 15 đơn vị, và làm tối một nửa mọi thứ phía
+     * sau, kể cả các nút. Hộp mở từ một hộp khác thì nền đã tối sẵn.
+     */
+    private fun Canvas.popup(over: Scene, content: Canvas.() -> Unit) {
+        draw(if (over == Scene.BATTLE) Scene.BATTLE else Scene.CASTLE)
+        drawColor(Color.argb((HALF_DARK * if (world.before in POPUPS) 1f else shown()).toInt(), 0, 0, 0))
+        translate(0f, (1 - shown()) * 15)
+        content()
+    }
+
+    private fun shown(): Float = (world.sceneMs / FADE_MS.toFloat()).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
 
     private fun Canvas.castle() {
         val w = layout.width; val h = layout.height
@@ -208,10 +254,9 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         }
     }
 
-    private fun Canvas.dialog(message: String) {
-        val p = layout.popup
+    private fun Canvas.dialog(message: String, p: RectF = layout.popup, below: Float = 95f) {
         panel(p, Color.rgb(66, 84, 132))
-        text(message, p.centerX(), p.top + 95, 16f)
+        text(message, p.centerX(), p.top + below, 16f)
     }
 
     /** Màn hình không có chữ hay nút nào app biết. */
@@ -219,8 +264,17 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         for (i in 0 until 7) { rect(RectF(120f + i * 130, 150f + i * 40, 210f + i * 130, 230f + i * 40), Color.rgb(200 - i * 20, 90 + i * 20, 120)); circle(180f + i * 140, 520f - i * 30, 34f, Color.rgb(90, 200 - i * 15, 210)) }
     }
 
-    /** Nút có giá: nhãn ở trên, hàng dưới là icon tiền rồi con số, cả hàng canh giữa nút. */
+    /** Nút đang được nhấn thì thụt xuống 4 đơn vị và tối còn 0,627, đúng như trong mã của game. */
     private fun Canvas.button(b: Button) {
+        if (holds.values.none { it.inside && it.button?.press == b.press }) return face(b)
+        saveLayer(b.bounds.left, b.bounds.top, b.bounds.right, b.bounds.bottom + 4, dimmed)
+        translate(0f, 4f)
+        face(b)
+        restore()
+    }
+
+    /** Nút có giá: nhãn ở trên, hàng dưới là icon tiền rồi con số, cả hàng canh giữa nút. */
+    private fun Canvas.face(b: Button) {
         b.icon?.let { return icon(it, b.bounds.centerX(), b.bounds.centerY(), b.bounds.width()) }
         panel(b.bounds, Color.rgb(196, 128, 36))
         val middle = b.bounds.centerX()
@@ -242,8 +296,6 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         drawArc(RectF(layout.centerX - 40, layout.centerY - 40, layout.centerX + 40, layout.centerY + 40), angle, 250f, false, fill)
         fill.style = Paint.Style.FILL
     }
-
-    private fun Canvas.shade() = drawColor(Color.argb(150, 10, 10, 24))
 
     private fun Canvas.bar(at: RectF, part: Float, color: Int) {
         rect(at, Color.rgb(28, 24, 34))
@@ -305,6 +357,13 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         /** Chữ in hoa và chữ số trong font của game cao bằng 0,84 cỡ chữ; trong font đậm của Android là 0,711. */
         const val CAPITAL = 0.84f
         const val SAME_HEIGHT = CAPITAL / 0.711f
+
+        const val FADE_MS = 133L
+        const val HALF_DARK = 127.5f
+        val POPUPS = setOf(
+            Scene.SEARCHING, Scene.OPPONENT, Scene.PAUSED, Scene.REVIVE, Scene.VICTORY, Scene.DEFEAT, Scene.CHAMBER, Scene.ITEM, Scene.TRAP,
+            Scene.CONNECTION_LOST, Scene.OFFER,
+        )
 
         val NAMES = listOf("Sir Aldric", "Lady Wren", "Duke Orin", "Baron Vale", "Queen Isolde", "Knight Rowan", "Earl Bram")
     }

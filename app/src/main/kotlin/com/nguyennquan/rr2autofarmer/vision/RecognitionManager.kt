@@ -18,6 +18,8 @@ import org.opencv.core.Core
 class Recognizer(private val engine: ImageRecognitionEngine, private val templates: List<UserTemplate>) : AutoCloseable {
     suspend fun recognize(frame: Frame, request: ObservationRequest): ScreenObservation = engine.recognize(frame, request)
 
+    fun stillThere(anchor: DetectedElement, pressed: Boolean, frame: Frame): Boolean = engine.stillThere(anchor, pressed, frame)
+
     override fun close() {
         engine.close()
         templates.forEach { it.icon.release() }

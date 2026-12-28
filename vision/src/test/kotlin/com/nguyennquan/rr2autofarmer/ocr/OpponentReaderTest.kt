@@ -9,8 +9,10 @@ import com.nguyennquan.rr2autofarmer.testing.GameScreen
 import com.nguyennquan.rr2autofarmer.testing.Pictures
 import com.nguyennquan.rr2autofarmer.vision.Frame
 import com.nguyennquan.rr2autofarmer.vision.IconFinder
+import com.nguyennquan.rr2autofarmer.vision.IconSearch
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.Scene
+import com.nguyennquan.rr2autofarmer.vision.TemplateMatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -102,6 +104,45 @@ class OpponentReaderTest {
         val first = key("ROLAND", "498")
         assertEquals(first, key("ROLAND", "498"))
         assertNotEquals(first, key("BERTA", "77"))
+    }
+
+    /** Mỗi lượt nhìn, bộ tìm icon báo vị trí lệch đi [shifts]; `null` là lượt đó không tìm ra icon nào. */
+    private fun keysWhenTrophyMoves(size: FrameSize, shifts: List<Pair<Int, Int>?>): List<String?> {
+        var look = 0
+        val unsteady = IconSearch { frame, icon, area, scales, minScore, limit, goodEnough ->
+            val (dx, dy) = shifts[look] ?: return@IconSearch emptyList()
+            TemplateMatcher.findAll(frame, icon, area, scales, minScore, limit, goodEnough).map { hit ->
+                hit.copy(bounds = hit.bounds.run { RectPx(left + dx, top + dy, right + dx, bottom + dy) })
+            }
+        }
+        val reader = OpponentReader(IconFinder(DrawnArt.icons, unsteady), NumberReader({ _, _ -> emptyList() }, DrawnArt.digits, requireTwoReaders = true))
+        val screen = GameScreen(size, DrawnArt).apply { opponent("498", "25", name = "ALDRIC 8") }
+        return shifts.indices.map { look = it; reader.look(screen).key }.also { screen.rgb.release() }
+    }
+
+    @Test fun `an opponent keeps its key while the trophy is measured a pixel or two aside`() {
+        for (size in sizes) {
+            val keys = keysWhenTrophyMoves(size, listOf(0 to 0, 0 to 1, 1 to 2, -1 to 0, 2 to -2, 0 to 0))
+            assertEquals("$size $keys", 1, keys.distinct().size)
+        }
+    }
+
+    @Test fun `one look that misses the trophy does not make the opponent a new one`() {
+        for (size in sizes) {
+            val keys = keysWhenTrophyMoves(size, listOf(0 to 0, null, 0 to 0))
+            assertEquals("$size $keys", keys.first(), keys.last())
+        }
+    }
+
+    @Test fun `opponents whose names differ in one letter are told apart`() {
+        for (size in sizes) {
+            val reader = reader(DrawnArt)
+            val keys = listOf("ALDRIC 1", "ALDRIC 7", "ALDRIC 8", "ALDRID 8").map { name ->
+                val screen = GameScreen(size, DrawnArt).apply { opponent("120", "25", name = name) }
+                reader.look(screen).key.also { screen.rgb.release() }
+            }
+            assertEquals("$size $keys", 4, keys.distinct().size)
+        }
     }
 
     private fun line(text: String, box: RectPx) = TextLine(listOf(TextWord(text, box, 0.9f)))

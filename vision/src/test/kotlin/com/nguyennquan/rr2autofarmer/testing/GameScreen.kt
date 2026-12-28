@@ -6,6 +6,7 @@ import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.ocr.TextLine
 import com.nguyennquan.rr2autofarmer.ocr.TextWord
 import com.nguyennquan.rr2autofarmer.vision.IconId
+import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.Point
 import org.opencv.core.Scalar
@@ -47,7 +48,7 @@ internal class GameScreen(val size: FrameSize, private val art: Art, seed: Int =
         })
     }
 
-    fun icon(id: IconId, left: Float, y: Float, side: Float, moment: Int = this.moment): RectPx {
+    fun icon(id: IconId, left: Float, y: Float, side: Float, moment: Int = this.moment, light: Double = 1.0): RectPx {
         val (picture, mask) = art.picture(id, moment)
         val scale = side * unit / picture.cols()
         val box = RectPx(px(left), px(y - side / 2), px(left) + Math.round(picture.cols() * scale), px(y - side / 2) + Math.round(picture.rows() * scale))
@@ -56,6 +57,7 @@ internal class GameScreen(val size: FrameSize, private val art: Art, seed: Int =
         Imgproc.resize(picture, drawn, to, 0.0, 0.0, if (scale < 1) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR)
         Imgproc.resize(mask, cover, to, 0.0, 0.0, if (scale < 1) Imgproc.INTER_AREA else Imgproc.INTER_LINEAR)
         Imgproc.threshold(cover, cover, 127.0, 255.0, Imgproc.THRESH_BINARY)
+        if (light < 1) Core.multiply(drawn, Scalar.all(light), drawn)
         drawn.copyTo(rgb.submat(box.top, box.bottom, box.left, box.right), cover)
         return box
     }
@@ -69,6 +71,24 @@ internal class GameScreen(val size: FrameSize, private val art: Art, seed: Int =
     fun button(label: String, x: Float, top: Float, width: Float = 220f): RectPx {
         panel(x - width / 2, top, x + width / 2, top + 90, Scalar(196.0, 128.0, 36.0))
         return centred(label, x, top + 45, 20f)
+    }
+
+    /** Lúc ngón tay đang nhấn, game vẽ cả nút thấp xuống 4 đơn vị và nhân màu với 160/255. [draw] vẽ nút ở độ cao nhận được. */
+    fun pressed(x: Float, top: Float, width: Float, draw: GameScreen.(top: Float) -> Unit) {
+        draw(top + 4)
+        dim(RectPx(px(x - width / 2), px(top + 4), px(x + width / 2), px(top + 94)), PRESSED)
+    }
+
+    /** Nút chỉ có hình đang bị nhấn: quanh hình là nền của màn hình, không tối đi. */
+    fun pressedIcon(id: IconId, left: Float, y: Float, side: Float) = icon(id, left, y + 4, side, light = PRESSED)
+
+    /** Khi mở hộp thoại, game phủ màu đen trong một nửa lên mọi thứ phía sau. */
+    fun darkened() = apply { dim(RectPx(0, 0, size.width, size.height), 0.5) }
+
+    fun dim(area: RectPx, light: Double) {
+        val part = rgb.submat(area.top, area.bottom, area.left, area.right)
+        Core.multiply(part, Scalar.all(light), part)
+        part.release()
     }
 
     /**
@@ -123,6 +143,8 @@ internal class GameScreen(val size: FrameSize, private val art: Art, seed: Int =
     companion object {
         /** Chiều cao nét của chữ in và chữ số so với cỡ chữ, đo trên font của game. */
         const val INK = 0.84f
+
+        private const val PRESSED = 160 / 255.0
 
         /** Bốn thanh đầu tiên ở lâu đài, từ trên xuống. */
         val BALANCES = listOf(IconId.GOLD, IconId.GEM, IconId.PEARL, IconId.FOOD)

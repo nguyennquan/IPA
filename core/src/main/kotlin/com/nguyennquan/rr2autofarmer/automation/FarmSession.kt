@@ -48,7 +48,7 @@ internal class FarmSession(val settings: FarmSettings, val now: () -> Long, priv
     // Trận đang đánh
     var battleOpen = false
     var loopOpen = false
-    var fightSlots: MutableList<Pair<SlotState, (Long) -> Unit>> = mutableListOf()
+    var fightSlot: Pair<SlotState, (Long) -> Unit>? = null
 
     fun debug(message: String) = logger(LogLevel.DEBUG, message)
     fun info(message: String) = logger(LogLevel.INFO, message)
@@ -82,6 +82,9 @@ internal sealed interface Step {
     data class Retry(val reason: String) : Step
 
     data class Halt(val cause: HaltCause, val message: String = cause.label, val resumable: Boolean = true) : Step
+
+    /** Chỉ khi chạy thử: chơi thật thì phiên đã tạm dừng ở đây. Người dùng có thể tự đi qua màn hình đó nên app nhìn tiếp. */
+    data class WouldHalt(val cause: HaltCause, val message: String = cause.label) : Step
 }
 
 internal interface StateHandler {
@@ -126,10 +129,11 @@ internal fun FarmSession.waitUnknown(state: GameState): Step {
         GameState.IN_BATTLE -> 20_000L
         else -> 12_000L
     }
+    val cause = if (observation?.screen == ScreenKind.BLACK) HaltCause.BLACK_SCREEN else HaltCause.UNKNOWN_SCREEN
     return when {
-        settings.dryRunMode || now() - since < limit -> Step.Wait()
-        observation?.screen == ScreenKind.BLACK -> Step.Halt(HaltCause.BLACK_SCREEN)
-        settings.stopOnUnknownScreen -> Step.Halt(HaltCause.UNKNOWN_SCREEN)
+        now() - since < limit -> Step.Wait()
+        settings.dryRunMode -> Step.WouldHalt(cause)
+        cause == HaltCause.BLACK_SCREEN || settings.stopOnUnknownScreen -> Step.Halt(cause)
         else -> Step.Go(GameState.RECOVERY, "màn hình lạ quá ${limit / 1000} giây")
     }
 }

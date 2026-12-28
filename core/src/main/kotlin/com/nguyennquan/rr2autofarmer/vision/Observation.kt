@@ -3,6 +3,7 @@ package com.nguyennquan.rr2autofarmer.vision
 import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.core.PointPx
+import kotlin.math.hypot
 
 /** Màn hình game mà bộ nhận diện phân biệt được. */
 enum class ScreenKind {
@@ -71,9 +72,15 @@ data class NumberReading(val value: Int?, val confidence: Float, val raw: String
 /** Một ô quân hoặc ô phép. [ready] chỉ đúng khi ô sáng và không còn đếm hồi chiêu. [isHeal]: nhận ra icon phép hồi máu. */
 data class SlotState(val index: Int, val bounds: RectPx, val ready: Boolean, val confidence: Float, val isHeal: Boolean = false)
 
-/** Độ dịch của nền giữa hai khung hình, dùng để biết hero có đang đi hay không. */
-data class CameraMotion(val dx: Float, val dy: Float, val confidence: Float) {
-    val isMoving: Boolean get() = confidence >= 0.3f && kotlin.math.hypot(dx, dy) >= 2f
+/**
+ * Độ dịch của nền giữa hai khung hình, dùng để biết hero có đang đi hay không.
+ *
+ * [tooFar]: khung hình đã là một nơi khác hẳn, tức là hero đi xa quá tầm đo giữa hai lần nhìn.
+ */
+data class CameraMotion(val dx: Float, val dy: Float, val confidence: Float, val tooFar: Boolean = false) {
+    val isMoving: Boolean get() = tooFar || confidence >= 0.3f && hypot(dx, dy) >= 2f
+
+    override fun toString() = if (tooFar) "nền trôi xa quá tầm đo" else "nền trôi ${hypot(dx, dy).toInt()} px, tin ${(confidence * 100).toInt()}%"
 }
 
 data class BattleHud(

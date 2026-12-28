@@ -28,6 +28,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.nguyennquan.rr2autofarmer.accessibility.OwnWindow
 import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
@@ -41,7 +42,7 @@ import kotlin.math.abs
  * Cửa sổ thuộc về dịch vụ Trợ năng: không cần thêm quyền "Hiển thị trên ứng dụng khác" (Android Go không cấp quyền đó cho
  * app nào), và tự biến mất khi dịch vụ bị tắt. Cửa sổ không nhận bàn phím nên game vẫn là ứng dụng đang ở trước.
  */
-class FloatingOverlay(context: Context) {
+class FloatingOverlay(context: Context) : OwnWindow {
     private val screen = RealDisplay(context)
     private val main = Handler(Looper.getMainLooper())
     private val density = context.resources.displayMetrics.density
@@ -58,8 +59,12 @@ class FloatingOverlay(context: Context) {
     @Volatile private var area: RectPx? = null
     @Volatile private var left: Pair<RectPx, Long>? = null
 
-    /** Lần gần nhất người dùng chạm vào cửa sổ. */
+    /** Lần gần nhất người dùng chạm vào cửa sổ, và ngón tay đó còn đặt hay không. */
     @Volatile private var touchedAtMs = -USER_BUSY_MS
+    @Volatile private var fingerDown = false
+
+    /** Lần gần nhất app chạm vào game, theo đồng hồ của các sự kiện chạm. */
+    @Volatile private var ownTouch = LongRange.EMPTY
 
     /** Thu nhỏ còn một dòng. */
     var collapsed by mutableStateOf(true)
@@ -71,6 +76,9 @@ class FloatingOverlay(context: Context) {
         }
 
     val isShown: Boolean get() = area != null
+
+    /** Đang bấm, hoặc vừa bấm xong và có thể bấm tiếp. Lúc đó app không được chạm vào game. Gọi được từ mọi luồng. */
+    override val isInUse: Boolean get() = sinceMs(touchedAtMs) < if (fingerDown) LONGEST_PRESS_MS else NEXT_PRESS_MS
 
     private val params = LayoutParams(
         LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -88,7 +96,7 @@ class FloatingOverlay(context: Context) {
     fun show(service: AccessibilityService, content: @Composable () -> Unit) {
         hide()
         val life = Owner().also { owner = it }
-        val view = DragLayout(service, { touchedAtMs = SystemClock.elapsedRealtime() }, ::dragBy, ::snapInside)
+        val view = DragLayout(service, ::onFinger, { it in ownTouch }, ::dragBy, ::snapInside)
         view.addView(ComposeView(service).apply { setContent(content) })
         view.setViewTreeLifecycleOwner(life)
         view.setViewTreeSavedStateRegistryOwner(life)
@@ -119,7 +127,15 @@ class FloatingOverlay(context: Context) {
         owner = null
         area = null
         left = null
+        fingerDown = false
     }
+
+    private fun onFinger(down: Boolean) {
+        fingerDown = down
+        touchedAtMs = SystemClock.elapsedRealtime()
+    }
+
+    private fun sinceMs(moment: Long) = SystemClock.elapsedRealtime() - moment
 
     /** Những lúc cửa sổ phải tạm ẩn. */
     enum class Veil { TAKING_PICTURE, LOCKED, OWN_APP_IN_FRONT }
@@ -136,20 +152,22 @@ class FloatingOverlay(context: Context) {
 
     /** Các vùng, theo tọa độ màn hình, mà bộ nhận diện phải bỏ qua. Gọi được từ mọi luồng. */
     fun hiddenAreas(): List<RectPx> {
-        val recent = left?.takeIf { SystemClock.elapsedRealtime() - it.second < GHOST_MS }?.first
+        val recent = left?.takeIf { sinceMs(it.second) < GHOST_MS }?.first
         return listOfNotNull(area, recent)
     }
 
-    /**
-     * Dời khỏi các điểm sắp chạm. Trả về `true` nếu phải dời (hoặc phải thu nhỏ vì không còn chỗ), khi đó người gọi
-     * chưa được chạm vội. Gọi được từ mọi luồng.
-     */
-    fun makeWay(points: List<PointPx>): Boolean {
+    /** Dời sang chỗ khác, hoặc thu nhỏ khi không còn chỗ. Gọi được từ mọi luồng. */
+    override fun makeWay(points: List<PointPx>): Boolean {
         val window = area ?: return false
         val free = OverlayPlacement.makeWay(window, points, screen.size, margin)
         if (free == window) return false
         main.post { if (free == null) collapsed = true else moveTo(free.left, free.top) }
         return true
+    }
+
+    override fun appTouches(touching: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        ownTouch = if (touching) now..Long.MAX_VALUE else ownTouch.first..now
     }
 
     /** Không che gì mà app cần đọc: đang ẩn, hoặc đang thu nhỏ ở chỗ ban đầu. */
@@ -160,7 +178,7 @@ class FloatingOverlay(context: Context) {
      * có thể sắp bấm nút trong đó. Gọi được từ mọi luồng.
      */
     fun stepAside(): Boolean {
-        if (isAside || SystemClock.elapsedRealtime() - touchedAtMs < USER_BUSY_MS) return false
+        if (isAside || sinceMs(touchedAtMs) < USER_BUSY_MS) return false
         main.post {
             collapsed = true
             moveTo(0, firstTop(screen.size))
@@ -203,17 +221,35 @@ class FloatingOverlay(context: Context) {
         if (area != null && (outside || size != placedOn) && !view.dragging) snapInside()
     }
 
-    /** Nhận thao tác kéo từ mọi chỗ trong cửa sổ, kể cả trên nút, nhưng vẫn để cú chạm thường tới được nút. */
-    private class DragLayout(context: Context, private val onTouch: () -> Unit, private val onDrag: (Int, Int) -> Unit, private val onDrop: () -> Unit) : FrameLayout(context) {
+    /**
+     * Nhận thao tác kéo từ mọi chỗ trong cửa sổ, kể cả trên nút, nhưng vẫn để cú chạm thường tới được nút.
+     *
+     * [onFinger] báo ngón tay còn đặt hay đã nhấc. [appTouchedAt] cho biết app có đang chạm vào game ở thời điểm ấy không.
+     */
+    private class DragLayout(
+        context: Context,
+        private val onFinger: (Boolean) -> Unit,
+        private val appTouchedAt: (Long) -> Boolean,
+        private val onDrag: (Int, Int) -> Unit,
+        private val onDrop: () -> Unit,
+    ) : FrameLayout(context) {
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var lastX = 0f
         private var lastY = 0f
+        private var held: MotionEvent? = null
         var dragging = false
             private set
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-            onTouch()
-            return super.dispatchTouchEvent(event)
+            val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
+            val lifted = cancelled || event.actionMasked == MotionEvent.ACTION_UP
+            val before = held
+            held = if (lifted) null else MotionEvent.obtain(event)
+            onFinger(!lifted)
+            // Cú chạm của app làm hệ thống hủy ngón tay người dùng, dù họ không rút lại cú nhấn. Tọa độ trong sự kiện hủy là
+            // của app, nên cú nhấn được hoàn tất ở chỗ ngón tay họ vừa ở.
+            val finished = before?.takeIf { cancelled && !dragging && it.pointerCount == 1 && appTouchedAt(event.eventTime) }?.apply { action = MotionEvent.ACTION_UP }
+            return super.dispatchTouchEvent(finished ?: event).also { before?.recycle() }
         }
 
         override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
@@ -262,5 +298,9 @@ class FloatingOverlay(context: Context) {
         const val COLLAPSED_DP = 48
         const val GHOST_MS = 400L
         const val USER_BUSY_MS = 8_000L
+        const val NEXT_PRESS_MS = 1_000L
+
+        /** Ngón tay giữ lâu hơn thế mà không báo gì thêm thì coi như đã mất dấu nó. */
+        const val LONGEST_PRESS_MS = 10_000L
     }
 }

@@ -19,15 +19,23 @@ internal class BattleReader(
     private val slots = SlotReader()
     private val motion = CameraMotionEstimator()
     private var layout = SlotLayout(emptyList(), emptyList())
-    private var startedMs = 0L
-    private var lastMs = Long.MIN_VALUE / 2
+    private var startedMs: Long? = null
     private var searches = 0
 
     override fun close() = motion.close()
 
+    /** Trận kế tiếp bắt đầu lại từ đầu, dù máy nhanh hay chậm. */
+    fun isOver() {
+        startedMs = null
+    }
+
+    /** Khung hình lúc ngón tay còn đặt: nền trôi được đo từ đây, nên máy chậm tới đâu thì khoảng đo vẫn ngắn. */
+    fun glance(frame: Frame) {
+        motion.update(frame.rgb)
+    }
+
     fun read(frame: Frame): BattleHud {
-        if (frame.timeMs - lastMs > NEW_BATTLE_GAP_MS) begin(frame.timeMs)
-        lastMs = frame.timeMs
+        val startedMs = startedMs ?: frame.timeMs.also(::begin)
         if (searches < SEARCH_AT_MS.size && frame.timeMs - startedMs >= SEARCH_AT_MS[searches]) search(frame)
         fun region(r: CalibrationRegion) = calibration?.pixels(r, frame.size)?.firstOrNull()
         return BattleHud(
@@ -82,7 +90,6 @@ internal class BattleReader(
     }
 
     private companion object {
-        const val NEW_BATTLE_GAP_MS = 8_000L
         val SEARCH_AT_MS = longArrayOf(0, 1_500, 4_000, 10_000)
     }
 }

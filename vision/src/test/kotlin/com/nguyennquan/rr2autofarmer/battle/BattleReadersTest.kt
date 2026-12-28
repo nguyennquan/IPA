@@ -68,6 +68,30 @@ class BattleReadersTest {
         assertFalse(still.isMoving)
     }
 
+    /** Đo trên máy ảo: máy chậm thì giữa hai lần nhìn hero đã đi gần 300 đơn vị, không còn đủ phần nền chung để so. */
+    @Test fun `a walk too long to be measured is still a walk`() {
+        val world = Pictures.noise(2400, 2000, seed = 3, blur = 6.0)
+        fun view(x: Int, y: Int) = Mat(world, Rect(x, y, 1280, 720)).clone()
+        for ((dx, dy) in listOf(70 to 270, 200 to 200, 500 to 0, 400 to 300)) {
+            val motion = CameraMotionEstimator()
+            motion.update(view(300, 300))
+            val far = motion.update(view(300 + dx, 300 + dy))!!
+            assertTrue("$dx, $dy: $far", far.isMoving)
+            assertFalse("đứng lại", motion.update(view(300 + dx, 300 + dy))!!.isMoving)
+        }
+    }
+
+    @Test fun `explosions and flashes on a still background are not a walk`() {
+        val world = Pictures.noise(1280, 720, seed = 4, blur = 6.0)
+        val motion = CameraMotionEstimator()
+        motion.update(world.clone())
+        val blast = world.clone().also { Imgproc.circle(it, Point(640.0, 330.0), 170, Scalar(250.0, 190.0, 60.0), -1) }
+        assertFalse("vụ nổ giữa màn hình", motion.update(blast)!!.isMoving)
+        motion.update(world.clone())
+        val flash = world.clone().also { it.convertTo(it, -1, 0.7, 70.0) }
+        assertFalse("cả màn hình sáng lên", motion.update(flash)!!.isMoving)
+    }
+
     @Test fun `an animated hero on a still background is not camera movement`() {
         val world = Pictures.noise(1280, 720, seed = 4, blur = 6.0)
         val motion = CameraMotionEstimator()
