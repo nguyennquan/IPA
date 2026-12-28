@@ -128,9 +128,11 @@ Game không có auto battle, và app không có bản đồ. `HeroController` d�
 ## Ghi màn hình và cử chỉ
 
 - `ScreenCaptureManager` giữ đúng một khung hình mới nhất trong `ImageReader`. Cạnh ngắn bị giới hạn ở 1080 pixel để tiết kiệm bộ nhớ.
-- `CaptureGeometry` đổi tọa độ khung hình sang tọa độ màn hình, kể cả khi hai cỡ khác nhau.
+- Nơi ghi hình được tạo một lần cho cả phiên, luôn nằm ngang như game, dù người dùng thường bấm Bắt đầu lúc máy còn đứng dọc. Trước đây nơi ghi đổi cỡ theo màn hình, và trên emulator Android 14 app không nhận ra game nữa sau khi máy xoay.
+- `CaptureGeometry` tính phần nào của ảnh là màn hình lúc này (Android giữ đúng tỷ lệ và đặt vào giữa), và đổi tọa độ khung hình sang tọa độ màn hình.
 - `FarmForegroundService` có kiểu `mediaProjection`. Mỗi lần bắt đầu cần một lần đồng ý mới của người dùng.
 - `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước. Chỗ nằm ban đầu ở giữa mép trái, giữa thanh tài nguyên và các ô quân của game.
+- Khi không nhận ra màn hình, không đọc được số hoặc giá, và khi trận bắt đầu, engine gọi `ScreenObserver.clearView()` để cửa sổ nổi thu nhỏ và về chỗ ban đầu, rồi mới nhìn lại và mới tính là lỗi. Người dùng vừa chạm vào cửa sổ thì nó đứng yên thêm 8 giây.
 
 ## Lưu trữ
 

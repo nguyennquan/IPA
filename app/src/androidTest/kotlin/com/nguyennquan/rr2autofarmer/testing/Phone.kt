@@ -218,14 +218,35 @@ object Phone {
 
     fun tap(at: PointPx) = drag(at, at, steps = 0)
 
+    /** Như [tap] nhưng không báo lỗi khi hệ thống chưa nhận cú chạm, để hỏi xem nó đã nhận chưa. */
+    fun touch(at: PointPx) {
+        val down = SystemClock.uptimeMillis()
+        send(down, MotionEvent.ACTION_DOWN, at)
+        SystemClock.sleep(50)
+        send(down, MotionEvent.ACTION_UP, at)
+    }
+
+    private fun send(down: Long, action: Int, at: PointPx): Boolean {
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.x, at.y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+        return automation.injectInputEvent(event, true).also { event.recycle() }
+    }
+
+    /** Vì sao một cú chạm không tới nơi: trạng thái của bộ phân phối chạm, và các cửa sổ của màn hình chính từ trên xuống. */
+    fun touchSystem(): String {
+        val lines = shell("dumpsys input").lines().map(String::trim)
+        val switches = lines.filter { line -> listOf("Viewport INTERNAL", "DispatchEnabled", "DispatchFrozen", "InputFilterEnabled", "FocusedDisplayId", "Display: ", "logicalSize=").any(line::startsWith) }.map { it.take(200) }
+        val windows = lines.filter { Regex("""^\d+: name=""").containsMatchIn(it) && "displayId=0," in it && "Gesture Monitor" !in it }.take(6).map { line ->
+            listOf("name=", "displayId=", "inputConfig=", "flags=", "alpha=", "frame=", "touchableRegion=").mapNotNull { key ->
+                line.indexOf(key).takeIf { it >= 0 }?.let { at -> line.substring(at).substringBefore(", ").take(110) }
+            }.joinToString()
+        }
+        return (switches + windows).joinToString("\n").take(2_400)
+    }
+
     /** Đặt một ngón tay ở [from], kéo tới [to] rồi nhấc lên. */
     fun drag(from: PointPx, to: PointPx, steps: Int = 20) {
         val down = SystemClock.uptimeMillis()
-        fun send(action: Int, at: PointPx) {
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.x, at.y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-            check(automation.injectInputEvent(event, true)) { "Hệ thống không nhận thao tác chạm" }
-            event.recycle()
-        }
+        fun send(action: Int, at: PointPx) = check(send(down, action, at)) { "Hệ thống không nhận thao tác chạm" }
         send(MotionEvent.ACTION_DOWN, from)
         for (i in 1..steps) {
             SystemClock.sleep(16)

@@ -184,6 +184,8 @@ class SessionManager(
     private fun observer(recognizer: Recognizer) = object : ScreenObserver {
         override suspend fun observe(request: ObservationRequest): ScreenObservation? =
             capture.withFrame(now(), overlay::hiddenAreas) { recognizer.recognize(it, request) }
+
+        override fun clearView(): Boolean = overlay.stepAside()
     }
 
     /** Chỉ nhìn và báo lại, không bao giờ chạm vào màn hình. */
@@ -194,6 +196,7 @@ class SessionManager(
             game.launch()
             val everything = ObservationRequest(GameState.IDLE, NumberField.entries.toSet(), battleHud = true)
             var last: ScreenKind? = null
+            var unknowns = 0
             while (true) {
                 val started = SystemClock.elapsedRealtime()
                 val seen = capture.withFrame(now(), overlay::hiddenAreas) { recognizer.recognize(it, everything) }
@@ -201,6 +204,8 @@ class SessionManager(
                     state.update { it.copy(probe = ProbeReading(seen, SystemClock.elapsedRealtime() - started)) }
                     if (seen.screen != last) log.info("Kiểm tra nhận diện: màn hình ${seen.screen.label}, độ tin cậy ${(seen.screenConfidence * 100).toInt()}%")
                     last = seen.screen
+                    unknowns = if (seen.screen == ScreenKind.UNKNOWN) unknowns + 1 else 0
+                    if (unknowns >= UNKNOWNS_BEFORE_MOVING && overlay.stepAside()) log.info("Đưa cửa sổ nổi về mép trái, vì có thể nó đang che màn hình game")
                 }
                 delay(farm.effectiveCaptureIntervalMs)
             }
@@ -230,6 +235,7 @@ class SessionManager(
 
     private companion object {
         const val VEIL_MS = 400L
+        const val UNKNOWNS_BEFORE_MOVING = 3
         const val NOTICE_MS = 6_000L
     }
 }

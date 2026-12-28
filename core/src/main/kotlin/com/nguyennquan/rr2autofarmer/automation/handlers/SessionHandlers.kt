@@ -67,6 +67,10 @@ internal object ResourceHandler : StateHandler {
 
         val resources = session.resources
         val pearls = resources.current(NumberField.PEARLS)
+        if (pearls == null && session.uncover("số ngọc tím")) {
+            session.menuFrames = 0
+            return Step.Wait()
+        }
         session.statistics.pearls(resources.initial(NumberField.PEARLS), pearls, resources.earnedPearls)
         if (pearls == null) session.warn("Chưa đọc được số ngọc tím trên màn hình chính")
         return reachedLimit(session) ?: Step.Go(GameState.OPEN_BATTLE_MENU, "ngọc tím: ${pearls ?: "chưa rõ"}")

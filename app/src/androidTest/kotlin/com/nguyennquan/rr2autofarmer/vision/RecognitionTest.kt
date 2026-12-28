@@ -14,6 +14,7 @@ import com.nguyennquan.rr2autofarmer.testing.Phone
 import com.nguyennquan.rr2autofarmer.testing.Scene
 import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.await
+import com.nguyennquan.rr2autofarmer.testing.awaitTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,9 +56,8 @@ class RecognitionTest {
     @Test fun knowsEveryScreenAtEverySize() {
         val screens = Score("Màn hình"); val balances = Score("Số dư ở lâu đài"); val slots = Score("Số ô quân và ô phép"); val times = ArrayList<String>(); val byScene = LinkedHashMap<Scene, ArrayList<Long>>()
         val raw = ArrayList<String>()
-        rig.start(FarmCommand.PROBE)
         for ((long, short) in SIZES) {
-            Phone.resize(long, short)
+            lookAt(long, short)
             val took = ArrayList<Long>()
             for (scene in Scene.entries - Scene.TOUCHPAD) {
                 show(scene)
@@ -89,9 +89,8 @@ class RecognitionTest {
 
     @Test fun neverMisreadsAnOpponent() {
         val cups = Score("Cup đối thủ"); val prices = Score("Giá tìm và giá đánh"); val raw = ArrayList<String>()
-        rig.start(FarmCommand.PROBE)
         for ((long, short) in SIZES) {
-            Phone.resize(long, short)
+            lookAt(long, short)
             for (cup in CUPS) {
                 show(Scene.OPPONENT) { putIntArray("cups", intArrayOf(cup)) }
                 val words = "${long}x$short OPPONENT $cup" + rawText()
@@ -110,6 +109,14 @@ class RecognitionTest {
         Evidence.write("nhan-dien-doi-thu.txt", listOf(cups, prices).joinToString("\n"))
         assertEquals("$cups", 0, cups.wrong); assertEquals("$prices", 0, prices.wrong)
         assertTrue("$cups", cups.percent >= 95); assertTrue("$prices", prices.percent >= 95)
+    }
+
+    /** Mỗi cỡ màn hình là một phiên mới, vì nơi ghi hình được chọn cỡ lúc bắt đầu phiên. */
+    private fun lookAt(long: Int, short: Int) {
+        rig.run(FarmCommand.CLOSE)
+        awaitTrue("phiên trước kết thúc", 20) { rig.app.capture.geometry.value == null }
+        Phone.resize(long, short)
+        rig.start(FarmCommand.PROBE)
     }
 
     /** Màn hình đứng yên đủ lâu để đo; mọi thứ tự chuyển đều được giãn ra. */
@@ -133,7 +140,7 @@ class RecognitionTest {
     }.also { newerThan = it.observation.timeMs }
 
     /** Màn hình lớn hơn 1080 được thu nhỏ khi ghi. */
-    private fun FrameSize.captured() = CaptureGeometry.fit(this).frame
+    private fun FrameSize.captured() = CaptureGeometry.picture(this)
 
     private fun List<Long>.summary() = "nửa số lượt dưới ${percentile(50)} ms, 9 trên 10 lượt dưới ${percentile(90)} ms, chậm nhất ${max()} ms ($size lượt)"
 

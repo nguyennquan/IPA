@@ -65,7 +65,13 @@ Các số dưới đây đọc từ code vẽ giao diện trong `libkeengame.so`
 | Ô quân, ô phép | Khoảng 128, một số chế độ thu còn 0,8 lần |
 | Biểu tượng tiền | Vàng, đá quý và ngọc tím là ảnh động 16 đến 33 khung hình, thức ăn là ảnh tĩnh |
 
-Mức chắc chắn: **File**, riêng công thức cỡ chữ và tỷ lệ phóng còn được đối chiếu với màn hình thật. Trên hộp thoại mất kết nối của game ở 1280x720, chữ hoa của dòng thông báo cao 13 pixel (tính ra 13,4), chữ hoa trên nút cao 17 pixel (tính ra 16,8).
+Mức chắc chắn: **File**. Riêng công thức cỡ chữ và tỷ lệ phóng đã được đối chiếu với màn hình thật, đo trên hộp thoại mất kết nối của game ở ba độ phân giải:
+
+| Màn hình | Bề rộng dòng thông báo | Chữ hoa ở dòng thông báo | Chữ hoa trên nút |
+|---|---|---|---|
+| 1280x720 | 287 pixel, 287,0 đơn vị | 13 pixel (tính ra 13,4) | 17 pixel (tính ra 16,8) |
+| 1920x1080 | 485 pixel, 287,4 đơn vị | 22 pixel (tính ra 22,7) | 27 pixel (tính ra 28,4) |
+| 2400x1080 | 485 pixel, 287,4 đơn vị | 22 pixel (tính ra 22,7) | 27 pixel (tính ra 28,4) |
 
 ## App dựa vào điều gì của game
 
@@ -83,7 +89,7 @@ Ngôn ngữ khác tiếng Anh và tiếng Việt chưa được hỗ trợ. Hãy
 Trong máy ảo Android 13 x86_64 có dịch lệnh ARM64 (chi tiết ở [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md)):
 
 - Cài đủ bốn APK, `primaryCpuAbi=arm64-v8a`, phiên bản khớp.
-- Game khởi động không crash, vẽ được màn hình mở đầu, hiện số phiên bản 12.11.0.
+- Game khởi động không crash ở 1280x720, 1920x1080 và 2400x1080, vẽ được màn hình mở đầu, hiện số phiên bản 12.11.0.
 - Game dừng ở bước kết nối máy chủ, vì mạng của môi trường kiểm thử chặn các máy chủ của game.
 - Khi mất kết nối, game hiện hộp thoại có một nút và không tự kết nối lại; phải bấm nút đó.
 

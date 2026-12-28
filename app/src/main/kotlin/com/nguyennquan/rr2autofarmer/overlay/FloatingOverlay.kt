@@ -28,13 +28,15 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import kotlin.math.abs
 
 /**
- * Cửa sổ nổi trên game: kéo để dời, tự tránh chỗ app sắp chạm, và luôn báo vùng nó che để bộ nhận diện bỏ qua vùng đó.
+ * Cửa sổ nổi trên game: kéo để dời, tự tránh chỗ app sắp chạm, về chỗ ban đầu khi che thứ app cần đọc, và luôn báo vùng nó
+ * che để bộ nhận diện bỏ qua vùng đó.
  *
  * Cửa sổ thuộc về dịch vụ Trợ năng: không cần thêm quyền "Hiển thị trên ứng dụng khác" (Android Go không cấp quyền đó cho
  * app nào), và tự biến mất khi dịch vụ bị tắt. Cửa sổ không nhận bàn phím nên game vẫn là ứng dụng đang ở trước.
@@ -42,7 +44,8 @@ import kotlin.math.abs
 class FloatingOverlay(context: Context) {
     private val screen = RealDisplay(context)
     private val main = Handler(Looper.getMainLooper())
-    private val margin = (MARGIN_DP * context.resources.displayMetrics.density).toInt()
+    private val density = context.resources.displayMetrics.density
+    private val margin = (MARGIN_DP * density).toInt()
     private var windows: WindowManager? = null
     private var root: DragLayout? = null
     private var owner: Owner? = null
@@ -54,6 +57,9 @@ class FloatingOverlay(context: Context) {
     /** Vùng đang che và vùng vừa rời đi, vì ảnh chụp có thể còn hiện vị trí cũ thêm vài khung hình. */
     @Volatile private var area: RectPx? = null
     @Volatile private var left: Pair<RectPx, Long>? = null
+
+    /** Lần gần nhất người dùng chạm vào cửa sổ. */
+    @Volatile private var touchedAtMs = -USER_BUSY_MS
 
     /** Thu nhỏ còn một dòng. */
     var collapsed by mutableStateOf(true)
@@ -73,7 +79,7 @@ class FloatingOverlay(context: Context) {
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         title = "RR2 Auto Farmer"
-        y = OverlayPlacement.firstTop(placedOn, (COLLAPSED_DP * context.resources.displayMetrics.density).toInt())
+        y = firstTop(placedOn)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
@@ -82,7 +88,7 @@ class FloatingOverlay(context: Context) {
     fun show(service: AccessibilityService, content: @Composable () -> Unit) {
         hide()
         val life = Owner().also { owner = it }
-        val view = DragLayout(service, ::dragBy, ::snapInside)
+        val view = DragLayout(service, { touchedAtMs = SystemClock.elapsedRealtime() }, ::dragBy, ::snapInside)
         view.addView(ComposeView(service).apply { setContent(content) })
         view.setViewTreeLifecycleOwner(life)
         view.setViewTreeSavedStateRegistryOwner(life)
@@ -146,6 +152,24 @@ class FloatingOverlay(context: Context) {
         return true
     }
 
+    /** Không che gì mà app cần đọc: đang ẩn, hoặc đang thu nhỏ ở chỗ ban đầu. */
+    val isAside: Boolean get() = area?.let { collapsed && it.left == 0 && abs(it.top - firstTop(screen.size)) <= margin } ?: true
+
+    /**
+     * Thu nhỏ và về chỗ ban đầu. Trả về `false` nếu không dời: cửa sổ vốn không che gì, hoặc người dùng vừa chạm vào nó và
+     * có thể sắp bấm nút trong đó. Gọi được từ mọi luồng.
+     */
+    fun stepAside(): Boolean {
+        if (isAside || SystemClock.elapsedRealtime() - touchedAtMs < USER_BUSY_MS) return false
+        main.post {
+            collapsed = true
+            moveTo(0, firstTop(screen.size))
+        }
+        return true
+    }
+
+    private fun firstTop(size: FrameSize) = OverlayPlacement.firstTop(size, (COLLAPSED_DP * density).toInt())
+
     /** Kéo cửa sổ trở lại trong màn hình; nếu máy vừa xoay thì đưa nó tới chỗ tương ứng của màn hình mới. */
     @MainThread
     fun snapInside() {
@@ -180,12 +204,17 @@ class FloatingOverlay(context: Context) {
     }
 
     /** Nhận thao tác kéo từ mọi chỗ trong cửa sổ, kể cả trên nút, nhưng vẫn để cú chạm thường tới được nút. */
-    private class DragLayout(context: Context, private val onDrag: (Int, Int) -> Unit, private val onDrop: () -> Unit) : FrameLayout(context) {
+    private class DragLayout(context: Context, private val onTouch: () -> Unit, private val onDrag: (Int, Int) -> Unit, private val onDrop: () -> Unit) : FrameLayout(context) {
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var lastX = 0f
         private var lastY = 0f
         var dragging = false
             private set
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            onTouch()
+            return super.dispatchTouchEvent(event)
+        }
 
         override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
@@ -232,5 +261,6 @@ class FloatingOverlay(context: Context) {
         const val MARGIN_DP = 12
         const val COLLAPSED_DP = 48
         const val GHOST_MS = 400L
+        const val USER_BUSY_MS = 8_000L
     }
 }

@@ -10,6 +10,9 @@ data class ObservationRequest(val state: GameState, val numbers: Set<NumberField
 interface ScreenObserver {
     /** Chụp và nhận diện một khung hình mới. `null` nếu chưa có khung hình. */
     suspend fun observe(request: ObservationRequest): ScreenObservation?
+
+    /** Đưa những gì app tự đặt trên game về chỗ không che gì. Trả về `true` nếu trước đó có thứ đứng ngoài chỗ ấy. */
+    fun clearView(): Boolean
 }
 
 data class HeroMove(val to: PointPx, val durationMs: Long)

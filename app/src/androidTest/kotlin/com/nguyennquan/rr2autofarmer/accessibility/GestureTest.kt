@@ -40,9 +40,29 @@ class GestureTest {
             }
         }
         // Game nhận sự kiện chạm sau khi hệ thống báo gửi xong, máy càng chậm thì càng lâu.
-        awaitTrue("trình mô phỏng nhận đủ $fingers ngón của $gesture trên màn hình ${Phone.size}") { Simulator.journal.touches >= before + fingers }
+        awaitTouch("trình mô phỏng nhận đủ $fingers ngón của $gesture trên màn hình ${Phone.size}") { Simulator.journal.touches >= before + fingers }
         SystemClock.sleep(300)
         assertEquals("số ngón tay chạm xuống", before + fingers, Simulator.journal.touches)
+    }
+
+    private fun awaitTouch(what: String, check: () -> Boolean) {
+        try {
+            awaitTrue(what, check = check)
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}\nHệ thống chạm của máy:\n${Phone.touchSystem()}", e)
+        }
+    }
+
+    /** Sau khi đổi cỡ màn hình, hệ thống có thể chưa đưa cú chạm nào tới cửa sổ. Ngón tay của chính test cho biết lúc nào được. */
+    private fun openTouchpad(long: Int, short: Int) {
+        Simulator.start(Scene.TOUCHPAD)
+        awaitTrue("cửa sổ trò chơi phủ kín $long x $short") { Phone.frontWindow()?.let { it.width() == long && it.height() == short } == true }
+        awaitTouch("cú chạm của test tới được trình mô phỏng ở $long x $short") {
+            Phone.touch(PointPx(long / 2f, short / 2f))
+            SystemClock.sleep(200)
+            Simulator.journal.touches > 0
+        }
+        Simulator.start(Scene.TOUCHPAD)
     }
 
     @Test fun tapsLandWhereTheyAreAimed() {
@@ -50,9 +70,7 @@ class GestureTest {
         val lines = ArrayList<String>(); var worst = 0.0
         for ((long, short) in listOf(1280 to 720, 2400 to 1080, 2560 to 1440)) {
             Phone.resize(long, short)
-            Simulator.start(Scene.TOUCHPAD)
-            // Cửa sổ còn đang đổi cỡ thì hệ thống bỏ cú chạm.
-            awaitTrue("cửa sổ trò chơi phủ kín $long x $short") { Phone.frontWindow()?.let { it.width() == long && it.height() == short } == true }
+            openTouchpad(long, short)
             awaitTrue("ghi hình theo cỡ mới") { rig.app.capture.geometry.value?.display?.width == long }
             val geometry = rig.app.capture.geometry.value!!
             val aims = listOf(0.06f, 0.5f, 0.94f).flatMap { x -> listOf(0.08f, 0.5f, 0.92f).map { y -> PointPx(geometry.frame.width * x, geometry.frame.height * y) } }

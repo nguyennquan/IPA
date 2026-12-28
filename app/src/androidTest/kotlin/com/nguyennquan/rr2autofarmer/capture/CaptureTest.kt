@@ -6,6 +6,8 @@ import com.nguyennquan.rr2autofarmer.testing.FarmRig
 import com.nguyennquan.rr2autofarmer.testing.Phone
 import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.awaitTrue
+import com.nguyennquan.rr2autofarmer.vision.ScreenKind
+import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -13,8 +15,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlin.math.abs
 
-/** Xin quyền ghi màn hình, theo kịp khi máy xoay hoặc đổi độ phân giải, và trả quyền khi xong. */
+/** Xin quyền ghi màn hình, vẫn thấy đúng game khi máy xoay hoặc đổi độ phân giải, và trả quyền khi xong. */
 class CaptureTest {
     @get:Rule val rig = FarmRig()
 
@@ -28,32 +31,44 @@ class CaptureTest {
         assertEquals(0, rig.touchesDuring(3))
     }
 
+    /** Như người dùng thật: bấm Bắt đầu lúc cầm máy dọc, rồi game mở ra và tự xoay ngang. */
+    @Test fun seesTheGameThatTurnsThePhone() {
+        Phone.open(Phone.context.packageName)
+        Phone.hold(upright = true)
+        rig.start(FarmCommand.PROBE)
+        awaitCastle()
+    }
+
     @Test fun followsRotationAndResolution() {
         rig.start(FarmCommand.PROBE)
         // App tự đưa game ra trước ngay trước lượt nhận diện đầu tiên, nên phải đợi xong việc đó rồi mới mở màn hình khác.
-        awaitTrue("lượt nhận diện đầu tiên", 30) { rig.ui.probe != null }
+        awaitCastle()
         // App này xoay tự do nên dùng nó để xoay; game luôn nằm ngang.
         Phone.open(Phone.context.packageName)
         repeat(3) {
             for (upright in listOf(true, false)) {
                 Phone.hold(upright)
-                awaitFrames(landscape = !upright)
+                awaitLook("khung hình ${if (upright) "dọc" else "ngang"}")
             }
         }
         Phone.open(Simulator.PACKAGE)
         for ((long, short) in listOf(1280 to 720, 2400 to 1080)) {
             Phone.resize(long, short)
-            awaitFrames(landscape = true)
+            awaitCastle()
         }
         assertEquals(RunMode.PROBE, rig.ui.mode)
     }
 
-    /** Khung hình mới, đúng hướng và đúng cỡ của màn hình lúc này. */
-    private fun awaitFrames(landscape: Boolean) {
+    /** Thấy khung hình thôi chưa đủ: hình trong đó phải đúng chỗ và đúng tỷ lệ thì mới nhận ra được game. */
+    private fun awaitCastle() = awaitLook("lâu đài") { it.screen == ScreenKind.MAIN_MENU }
+
+    /** Một lượt nhìn mới, cùng hình dạng với màn hình lúc này. */
+    private fun awaitLook(what: String, check: (ScreenObservation) -> Boolean = { true }) {
         val since = rig.app.now()
-        awaitTrue("khung hình mới ${if (landscape) "ngang" else "dọc"} đúng cỡ ${Phone.size}", 30) {
+        awaitTrue("$what trên màn hình ${Phone.size}", 30) {
             val seen = rig.ui.probe?.observation ?: return@awaitTrue false
-            seen.timeMs > since && (Phone.size.width > Phone.size.height) == landscape && seen.size == CaptureGeometry.fit(Phone.size).frame
+            val screen = Phone.size
+            seen.timeMs > since && abs(seen.size.width.toFloat() / seen.size.height - screen.width.toFloat() / screen.height) < 0.01f && check(seen)
         }
     }
 

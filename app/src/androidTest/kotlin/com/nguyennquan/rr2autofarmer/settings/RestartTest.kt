@@ -13,6 +13,7 @@ import com.nguyennquan.rr2autofarmer.testing.Phone
 import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.await
 import com.nguyennquan.rr2autofarmer.testing.awaitTrue
+import com.nguyennquan.rr2autofarmer.testing.situation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -46,9 +47,14 @@ class RestartTest {
             app.calibration.save(app.calibration.create("Trước khi tắt", FrameSize(1920, 1080)).withRegion(CalibrationRegion.GOLD, listOf(RelativeRect(0.1f, 0.2f, 0.3f, 0.4f))))
         }
         app.log.info(MARK)
+        Phone.open(Phone.context.packageName)
         Phone.onMain { app.sessions.run(FarmCommand.START) }
         Phone.answerCapture(allow = true)
-        awaitTrue("phiên chạy thử tới lâu đài", 60) { app.sessions.ui.value.engine.state == GameState.CHECK_RESOURCES || app.sessions.ui.value.stats.initialPearls != null }
+        try {
+            awaitTrue("phiên chạy thử tới lâu đài", 60) { app.sessions.ui.value.engine.state == GameState.CHECK_RESOURCES || app.sessions.ui.value.stats.initialPearls != null }
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}\n${app.situation()}", e)
+        }
         Phone.onMain { app.sessions.run(FarmCommand.CLOSE) }
         awaitTrue("phiên kết thúc", 20) { app.sessions.ui.value.mode == RunMode.NONE }
         val lines = await("phiên và nhật ký được lưu", 15) { stored().takeIf { "Đang chạy" !in it[1] && it[3] != "0" } }

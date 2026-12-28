@@ -107,7 +107,7 @@ internal class IconFinder(private val icons: IconSet, private val matcher: IconS
         const val MIN_SCORE = 0.76f
         const val MIN_BRIGHTNESS = 0.70f
 
-        // Icon tiền chuyển động nên khớp kém hơn icon tĩnh. Trên icon thật: đúng loại từ 0,78; loại khác và nền trống dưới 0,5.
+        // Icon tiền chuyển động nên khớp kém hơn icon tĩnh. Đo trên hình thật của game: đúng loại từ 0,73; mọi hình khác không quá 0,66.
         private const val MIN_MONEY_SCORE = 0.68f
         private const val CURRENCY_MARGIN = 0.04f
         private const val NEARLY = 0.01f

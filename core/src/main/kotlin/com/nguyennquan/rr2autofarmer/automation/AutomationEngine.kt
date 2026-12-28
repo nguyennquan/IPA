@@ -71,7 +71,7 @@ class AutomationEngine(
 
     private val settings = settings.sanitized()
     private val machine = GameStateMachine(::onTransition, now)
-    private val session = FarmSession(this.settings, now, ::write)
+    private val session = FarmSession(this.settings, now, ::write, observer::clearView)
     private val safety = SafetyManager(this.settings)
     private val gate = TapGate()
     private val commands = Channel<Command>(Channel.UNLIMITED)
@@ -182,6 +182,7 @@ class AutomationEngine(
         handler.request(session, current)?.let { request ->
             val seen = observer.observe(request) ?: return waitForFrame()
             remember(seen)
+            uncoverScreen(seen.screen, current)
         }
         val limitMs = StatePolicies.of(current).timeoutMs
         val expired = !settings.dryRunMode && !handler.waitsForUser(session) && machine.timeInStateMs() > limitMs
@@ -251,6 +252,7 @@ class AutomationEngine(
     }
 
     private suspend fun refuse(current: GameState, element: UiElement, reason: DenyReason) {
+        if (reason == DenyReason.UNKNOWN_COST && session.uncover("giá trên nút")) return delay(RETRY_MS)
         val message = "Không nhấn \"${element.label}\": ${reason.label}"
         if (settings.dryRunMode) {
             explain("từ chối nhấn \"${element.label}\" vì ${reason.label}", 15_000)
@@ -355,6 +357,13 @@ class AutomationEngine(
         session.unknownSinceMs = if (seen.screen in unclear) session.unknownSinceMs ?: now() else null
     }
 
+    /** Lúc game đang tải hoặc đang tìm đối thủ thì màn hình lạ là bình thường, nên chờ lâu hơn rồi mới nghi cửa sổ nổi. */
+    private fun uncoverScreen(screen: ScreenKind, state: GameState) {
+        val since = session.unknownSinceMs ?: return
+        val patience = if (state in busyStates) COVERED_WHILE_BUSY_MS else COVERED_MS
+        if (screen != ScreenKind.BLACK && now() - since >= patience && session.uncover("màn hình game")) session.unknownSinceMs = now()
+    }
+
     /** Máy đọc màn hình quá chậm thì bước nào cũng quá hạn, nên phải nói ra nguyên nhân thật. */
     private fun slowness(): String {
         val look = state.value.recognitionMs ?: 0
@@ -400,6 +409,11 @@ class AutomationEngine(
         const val SLOW_LOOK_MS = 2_000L
         const val MIN_BATTLE_GAP_MS = 20L
         const val MAX_RECOVERY_STREAK = 6
+        const val COVERED_MS = 2_000L
+        const val COVERED_WHILE_BUSY_MS = 8_000L
+        val busyStates = setOf(
+            GameState.WAIT_LOADING, GameState.WAIT_SERVER_CONNECTION, GameState.WAIT_RESOURCE_DOWNLOAD, GameState.SEARCH_OPPONENT, GameState.WAIT_BATTLE_LOADING,
+        )
         val unclear = setOf(ScreenKind.UNKNOWN, ScreenKind.BLACK, ScreenKind.POPUP)
         val expectedEndings = setOf(HaltCause.USER, HaltCause.BATTLE_LIMIT, HaltCause.TIME_LIMIT, HaltCause.PEARL_GOAL)
 

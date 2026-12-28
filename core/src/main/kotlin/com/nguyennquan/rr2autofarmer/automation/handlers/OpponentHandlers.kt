@@ -108,6 +108,10 @@ internal object ValidateHandler : StateHandler {
     }
 
     private fun reread(session: FarmSession, why: String): Step {
+        if (session.uncover("chỉ số của đối thủ")) {
+            session.scanner.reset()
+            return Step.Go(GameState.READ_OPPONENT_STATS, "đọc lại sau khi dời cửa sổ nổi")
+        }
         session.statistics.recognitionError()
         session.scanner.reset()
         if (++session.rereads < session.settings.maximumRecognitionRetries) {

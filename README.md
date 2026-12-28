@@ -78,7 +78,7 @@ App dùng Trợ năng để chạm thay bạn, biết khi nào bạn rời game,
 ### 4. Ghi màn hình và cửa sổ nổi
 
 - **Ghi màn hình**: Android hỏi mỗi lần bạn bấm Bắt đầu. Đây là quy định của hệ điều hành, app không nhớ hộ được. Nếu được hỏi chọn một ứng dụng hay toàn màn hình, hãy chọn **toàn màn hình**. Ảnh được xử lý trong máy rồi bỏ đi.
-- **Cửa sổ nổi**: không cần cấp quyền "Hiển thị trên ứng dụng khác". Cửa sổ thuộc về dịch vụ Trợ năng bạn đã bật.
+- **Cửa sổ nổi**: không cần cấp quyền "Hiển thị trên ứng dụng khác". Cửa sổ thuộc về dịch vụ Trợ năng bạn đã bật. Kéo để dời, chạm để mở rộng. Khi cửa sổ có thể đang che thứ app cần đọc, và mỗi lần vào trận, app tự thu nhỏ nó và đưa về mép trái.
 - **Thông báo**: không bắt buộc. Cho phép thì có thêm nút tạm dừng và dừng trong thanh thông báo.
 
 ### 5. Chọn chỉ số và giới hạn
@@ -136,7 +136,7 @@ App luôn ghi lý do dừng trên cửa sổ nổi, ở Bảng chính và trong 
 | "Đã bật trong Cài đặt nhưng chưa hoạt động" | App từng bị buộc dừng. Tắt rồi bật lại dịch vụ Trợ năng |
 | Phiên tắt sau vài phút, không báo lỗi | Hãng máy tắt app chạy nền. Mục Quyền, bấm **Mở cài đặt pin**, cho chạy không giới hạn |
 | Dừng vì màn hình lạ | Game hiện hộp thoại app chưa biết. Tự đóng hộp thoại rồi bấm Tiếp tục. Bật **Lưu ảnh khi gặp màn hình lạ** để có ảnh mà căn chỉnh |
-| Không đọc được chỉ số đối thủ | Cửa sổ nổi che số, hoặc game đổi giao diện. Dời cửa sổ, thử **Thử đọc số trong vùng** ở mục Căn chỉnh |
+| Không đọc được chỉ số đối thủ | Thường do game đổi giao diện. Dùng **Thử đọc số trong vùng** ở mục Căn chỉnh |
 | Game đứng hình hoặc đen màn hình | App chỉ báo và dừng. Android không cho app thường tắt app khác, nên bạn phải tự đóng rồi mở lại game |
 | Ghi màn hình tự ngắt khi khóa máy | Các bản Android mới dừng ghi màn hình khi khóa. Mở khóa rồi bấm Bắt đầu lại |
 

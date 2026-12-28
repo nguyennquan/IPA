@@ -10,7 +10,6 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.HandlerThread
-import android.view.Display
 import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.core.RectPx
@@ -29,13 +28,15 @@ import org.opencv.imgproc.Imgproc
  *
  * Ảnh mới liên tục thay ảnh cũ ngay khi hệ thống vẽ xong, nên [withFrame] luôn cho thấy màn hình của hiện tại;
  * màn hình đứng yên thì ảnh đang giữ vẫn đúng.
+ *
+ * Nơi ghi hình được tạo một lần cho cả phiên, ở cỡ nằm ngang của game. Người dùng thường bấm Bắt đầu lúc máy còn đứng dọc;
+ * nếu lúc đó ghi theo chiều dọc rồi đổi cỡ khi game xoay ngang thì trên Android 14 hình bị thu nhỏ và lệch cho tới hết phiên.
  */
 class ScreenCaptureManager(context: Context) {
-    private class Capture(val projection: MediaProjection, val display: VirtualDisplay, var reader: ImageReader, var geometry: CaptureGeometry) {
+    private class Capture(val projection: MediaProjection, val display: VirtualDisplay, val reader: ImageReader, val picture: FrameSize) {
         var held: Image? = null
     }
 
-    private val displays = context.getSystemService(DisplayManager::class.java)
     private val screen = RealDisplay(context)
     private val handler by lazy { Handler(HandlerThread("rr2-capture").apply { start() }.looper) }
     private val lock = Any()
@@ -46,33 +47,26 @@ class ScreenCaptureManager(context: Context) {
 
     private val current = MutableStateFlow<CaptureGeometry?>(null)
 
-    /** `null` khi không ghi màn hình. */
+    /** Của lượt nhìn gần nhất; `null` khi không ghi màn hình. */
     val geometry: StateFlow<CaptureGeometry?> = current.asStateFlow()
-
-    private val rotation = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) = Unit
-        override fun onDisplayRemoved(displayId: Int) = Unit
-        override fun onDisplayChanged(displayId: Int) {
-            if (displayId == Display.DEFAULT_DISPLAY) fitToDisplay()
-        }
-    }
 
     /** @throws SecurityException khi hệ thống không chấp nhận quyền ghi màn hình này nữa. */
     fun start(projection: MediaProjection) {
         stop()
-        val geometry = CaptureGeometry.fit(screen.size)
+        val picture = CaptureGeometry.picture(screen.size)
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() = release(projection)
         }, handler)
-        val reader = newReader(geometry.frame)
+        val reader = newReader(picture)
         val display = checkNotNull(
             projection.createVirtualDisplay(
-                "RR2 Auto Farmer", geometry.frame.width, geometry.frame.height, screen.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler,
+                "RR2 Auto Farmer", picture.width, picture.height, screen.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler,
             ),
         ) { "hệ thống không tạo được màn hình ảo để ghi" }
-        synchronized(lock) { capture = Capture(projection, display, reader, geometry) }
-        displays.registerDisplayListener(rotation, handler)
-        current.value = geometry
+        synchronized(lock) {
+            capture = Capture(projection, display, reader, picture)
+            current.value = CaptureGeometry.of(screen.size, picture)
+        }
     }
 
     fun stop() {
@@ -84,15 +78,20 @@ class ScreenCaptureManager(context: Context) {
      * màn hình, đang bị cửa sổ nổi che. `null` nếu chưa có khung hình.
      */
     suspend fun <T> withFrame(now: Long, hidden: () -> List<RectPx> = ::emptyList, block: suspend (Frame) -> T): T? = oneReader.withLock {
-        fitToDisplay()
-        val geometry = synchronized(lock) { capture?.let { c -> c.held?.let { copy(it); c.geometry } } } ?: return null
+        val geometry = synchronized(lock) {
+            val target = capture ?: return null
+            val image = target.held ?: return null
+            CaptureGeometry.of(screen.size, target.picture).also { current.value = it; copy(image, it.content) }
+        }
         block(Frame(++frames, now, rgb, hidden().map(geometry::toFrame).filter { it.width > 0 && it.height > 0 }))
     }
 
-    private fun copy(image: Image) {
+    private fun copy(image: Image, content: RectPx) {
         val plane = image.planes[0]
         val wrapped = Mat(image.height, image.width, CvType.CV_8UC4, plane.buffer, plane.rowStride.toLong())
-        Imgproc.cvtColor(wrapped, rgb, Imgproc.COLOR_RGBA2RGB)
+        val screen = wrapped.submat(content.top, content.bottom, content.left, content.right)
+        Imgproc.cvtColor(screen, rgb, Imgproc.COLOR_RGBA2RGB)
+        screen.release()
         wrapped.release()
     }
 
@@ -109,37 +108,14 @@ class ScreenCaptureManager(context: Context) {
         target.held = newest
     }
 
-    /**
-     * Gọi cả khi màn hình báo đổi lẫn trước mỗi lượt nhìn: từ Android 13, cỡ màn hình được tính theo cấu hình của tiến
-     * trình, mà cấu hình đó có thể đến sau sự kiện, nên hỏi ngay trong sự kiện có khi vẫn nhận hướng cũ.
-     */
-    private fun fitToDisplay() {
-        val next = CaptureGeometry.fit(screen.size)
-        val old: ImageReader
-        synchronized(lock) {
-            val target = capture ?: return
-            if (target.geometry == next) return
-            old = target.reader
-            target.held?.close()
-            target.held = null
-            target.geometry = next
-            target.reader = newReader(next.frame)
-            target.display.resize(next.frame.width, next.frame.height, screen.densityDpi)
-            target.display.surface = target.reader.surface
-            current.value = next
-        }
-        old.close()
-    }
-
     private fun release(projection: MediaProjection) {
         val ended = synchronized(lock) {
             val target = capture?.takeIf { it.projection === projection } ?: return
             capture = null
+            current.value = null
             target.held?.close()
             target
         }
-        current.value = null
-        displays.unregisterDisplayListener(rotation)
         ended.display.release()
         ended.reader.close()
         ended.projection.stop()

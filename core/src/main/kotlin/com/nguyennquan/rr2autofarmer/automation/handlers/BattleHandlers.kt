@@ -15,6 +15,7 @@ import com.nguyennquan.rr2autofarmer.recovery.Problem
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.UiElement
+import kotlin.math.hypot
 
 /**
  * Một nhịp chiến đấu: IN_BATTLE chụp một khung hình, sau đó CHECK_HERO_HEALTH → USE_SPELL → SUMMON_TROOPS chọn việc
@@ -52,6 +53,8 @@ internal object BattleHandler : StateHandler {
         session.hero = HeroController(observation.size)
         session.statistics.battleStarted()
         session.info("Trận ${session.statistics.current.value.battles} bắt đầu")
+        // Ô bị che thì không đọc được, mà thiếu ô cũng không có dấu hiệu gì để biết, nên dọn trước.
+        session.uncover("các ô quân và ô phép")
     }
 
     private fun running(session: FarmSession, observation: ScreenObservation, state: GameState, now: Long): Step = when (observation.screen) {
@@ -121,7 +124,8 @@ internal object BattleActionHandler : StateHandler {
         if (hero.isStuck && !wasStuck) session.info("Hero đứng yên, thử hướng khác")
         val slots = session.fightSlots.toList()
         session.fightSlots.clear()
-        val summary = "đi hướng ${hero.headingDegrees.toInt()}°" + if (slots.isEmpty()) "" else ", chạm ${slots.size} ô quân/phép"
+        val drift = hud.motion?.let { ", nền trôi ${hypot(it.dx, it.dy).toInt()} px, tin ${(it.confidence * 100).toInt()}%" }.orEmpty()
+        val summary = "đi hướng ${hero.headingDegrees.toInt()}°$drift" + if (slots.isEmpty()) "" else ", chạm ${slots.size} ô quân/phép"
         return Step.Fight(Gesture.Combat(HeroMove(target, MOVE_MS), slots.map { it.first.bounds.center }), summary) {
             slots.forEach { (_, onTapped) -> onTapped(session.now()) }
         }

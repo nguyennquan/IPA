@@ -3,6 +3,7 @@ package com.nguyennquan.rr2autofarmer.automation
 import com.nguyennquan.rr2autofarmer.settings.DefenseMetric
 import com.nguyennquan.rr2autofarmer.settings.FarmSettings
 import com.nguyennquan.rr2autofarmer.vision.Cost
+import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.UiElement
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -294,6 +295,30 @@ class AutomationEngineIntegrationTest {
             e.resume()
         }
         assertEquals(0, gesturesWhenUnknown); assertEquals(1, screenshots.size); assertEquals(1, e.stats.battles)
+    }
+
+    @Test fun `what the app's own window hides is uncovered before anything is given up`() = runTest {
+        val covers = listOf(
+            SimulatedGame.Cover(screen = ScreenKind.MAIN_MENU), SimulatedGame.Cover(screen = ScreenKind.OPPONENT),
+            SimulatedGame.Cover(number = NumberField.PEARLS), SimulatedGame.Cover(number = NumberField.OPPONENT_TROPHIES), SimulatedGame.Cover(price = true),
+        )
+        for (hidden in covers) {
+            val g = game().apply { cover = hidden }
+            val e = engine(g, real.copy(maximumBattles = 1))
+            drive(e, 300_000)
+            assertEquals("$hidden", HaltCause.BATTLE_LIMIT, e.now.cause); assertEquals("$hidden", listOf<Int?>(100), g.attackedCups)
+            assertEquals("dời đúng một lần, trước khi vào trận: $hidden", listOf(hidden.screen ?: if (hidden.number == NumberField.PEARLS) ScreenKind.MAIN_MENU else ScreenKind.OPPONENT), g.movedAwayOn)
+            assertEquals("$hidden", 0, e.stats.skipped); assertEquals("$hidden", 0, e.stats.recognitionErrors); assertEquals("$hidden", 0, e.stats.recoveries)
+            assertEquals("$hidden", 4, e.stats.earnedPearls)
+        }
+    }
+
+    @Test fun `the app's own window leaves the troop slots when a battle starts`() = runTest {
+        val g = game().apply { cover = SimulatedGame.Cover() }
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000)
+        assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
+        assertEquals(listOf(ScreenKind.BATTLE), g.movedAwayOn)
     }
 
     @Test fun `diagnostic pictures are off unless allowed`() = runTest {

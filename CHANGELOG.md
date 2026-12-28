@@ -8,7 +8,7 @@ Bản đầu tiên.
 - Lọc đối thủ theo khoảng 0 đến 500, hai cách đọc số độc lập phải khớp nhau trên nhiều khung hình.
 - Danh sách cho phép với từng nút bấm; không có đường nào tiêu đá quý hay tiền thật.
 - Chạy thử (Dry Run) bật sẵn, Kiểm tra nhận diện, dừng khẩn cấp.
-- Cửa sổ nổi kéo được, tự tránh chỗ sắp chạm, không che nhận diện.
+- Cửa sổ nổi kéo được, tự tránh chỗ sắp chạm, tự về mép trái khi che thứ app cần đọc.
 - Căn chỉnh trên điện thoại: khoanh vùng, cắt ảnh mẫu, thử đọc số, đo độ chính xác, xuất và nhập cấu hình.
 - Khôi phục khi mất mạng, game tắt, hộp thoại lạ, màn hình đen, đồng hồ trận đứng yên.
 - Giao diện tiếng Việt: Bảng chính, Điều khiển, Cài đặt, Căn chỉnh, Thống kê, Nhật ký, Thiết bị, Quyền.

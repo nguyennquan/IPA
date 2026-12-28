@@ -7,10 +7,18 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-/** Quan hệ giữa màn hình thật và khung hình đã chụp; khung hình có thể nhỏ hơn để tiết kiệm bộ nhớ và thời gian. */
-data class CaptureGeometry(val display: FrameSize, val frame: FrameSize) {
-    private val sx get() = display.width.toDouble() / frame.width
-    private val sy get() = display.height.toDouble() / frame.height
+/**
+ * Quan hệ giữa màn hình thật và khung hình đưa cho bộ nhận diện.
+ *
+ * Suốt một phiên, hệ thống vẽ màn hình vào một ảnh có cỡ không đổi: giữ nguyên tỷ lệ, to nhất có thể, nằm giữa ảnh.
+ * [content] là phần có hình của ảnh đó, và cũng là khung hình. Nhờ vậy xoay máy hay đổi độ phân giải đều không phải tạo lại
+ * nơi ghi hình.
+ */
+data class CaptureGeometry(val display: FrameSize, val content: RectPx) {
+    val frame: FrameSize get() = FrameSize(content.width, content.height)
+
+    private val sx get() = display.width.toDouble() / content.width
+    private val sy get() = display.height.toDouble() / content.height
 
     /** Tọa độ chạm trên màn hình thật, luôn nằm trong màn hình. */
     fun toDisplay(point: PointPx): PointPx = PointPx(
@@ -27,12 +35,18 @@ data class CaptureGeometry(val display: FrameSize, val frame: FrameSize) {
     companion object {
         const val MAX_SHORT_SIDE = 1080
 
-        fun fit(display: FrameSize, maxShortSide: Int = MAX_SHORT_SIDE): CaptureGeometry {
-            val short = minOf(display.width, display.height)
-            if (short <= maxShortSide) return CaptureGeometry(display, display)
-            val scale = maxShortSide.toDouble() / short
-            fun even(side: Int) = (side * scale / 2).roundToInt() * 2
-            return CaptureGeometry(display, FrameSize(even(display.width), even(display.height)))
+        /** Cỡ ảnh để ghi màn hình này: luôn nằm ngang như game, và nhỏ hơn màn hình khi màn hình quá lớn. */
+        fun picture(display: FrameSize): FrameSize {
+            val long = maxOf(display.width, display.height); val short = minOf(display.width, display.height)
+            if (short <= MAX_SHORT_SIDE) return FrameSize(long, short)
+            return FrameSize((long.toDouble() * MAX_SHORT_SIDE / short / 2).roundToInt() * 2, MAX_SHORT_SIDE)
+        }
+
+        fun of(display: FrameSize, picture: FrameSize): CaptureGeometry {
+            val scale = minOf(picture.width.toDouble() / display.width, picture.height.toDouble() / display.height)
+            val width = (display.width * scale).roundToInt(); val height = (display.height * scale).roundToInt()
+            val left = (picture.width - width) / 2; val top = (picture.height - height) / 2
+            return CaptureGeometry(display, RectPx(left, top, left + width, top + height))
         }
     }
 }

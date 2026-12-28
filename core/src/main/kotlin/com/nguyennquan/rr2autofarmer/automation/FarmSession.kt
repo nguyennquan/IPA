@@ -17,7 +17,7 @@ import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.SlotState
 
 /** Bộ nhớ chung của một phiên farm. Chỉ coroutine của engine đọc/ghi. */
-internal class FarmSession(val settings: FarmSettings, val now: () -> Long, private val logger: (LogLevel, String) -> Unit) {
+internal class FarmSession(val settings: FarmSettings, val now: () -> Long, private val logger: (LogLevel, String) -> Unit, private val clearView: () -> Boolean) {
     val statistics = StatisticsManager(now)
     val scanner = OpponentScanner(settings)
     val resources = ResourceTracker(settings.confidenceThreshold)
@@ -53,6 +53,9 @@ internal class FarmSession(val settings: FarmSettings, val now: () -> Long, priv
     fun debug(message: String) = logger(LogLevel.DEBUG, message)
     fun info(message: String) = logger(LogLevel.INFO, message)
     fun warn(message: String) = logger(LogLevel.WARNING, message)
+
+    /** Cửa sổ nổi có thể đang che [what]. Trả về `true` nếu vừa dời nó đi: khi đó phải nhìn lại, chưa tính là lỗi. */
+    fun uncover(what: String): Boolean = clearView().also { if (it) info("Thu nhỏ cửa sổ nổi và đưa về mép trái để không che $what") }
 
     /** Đã nhấn "Kẻ thù mới" với đối thủ [key]; chỉ tính là bỏ qua khi đối thủ khác thực sự hiện ra. */
     class PendingSkip(val key: String?, val goldCost: Int?, val atMs: Long, var sawSearching: Boolean = false)

@@ -20,6 +20,14 @@ import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
 
+/** Những gì app và trình mô phỏng đang nghĩ, để hiểu một test hỏng mà không cần xem lại logcat. */
+fun AppContainer.situation(): String = runCatching {
+    val ui = sessions.ui.value; val engine = ui.engine; val game = Simulator.journal; val now = now()
+    val lines = runBlocking { log.latest(15).first() }.reversed().joinToString("\n") { "  ${(it.timeMs - now) / 1_000} giây [${it.state}] ${it.message}" }
+    "App: ${ui.mode}, ${engine.state}, ${engine.cause}, ${engine.message}, thấy ${ui.probe?.observation?.screen ?: engine.screen}, một lượt nhận diện ${engine.recognitionMs ?: ui.probe?.tookMs} ms\n" +
+        "Trình mô phỏng: ${game.scene}, ${game.touches} chạm, ${game.missed} trượt, ${game.opponents} đối thủ, ${game.battles} trận\nNhật ký:\n$lines"
+}.getOrElse { "Không hỏi được tình trạng: $it" }
+
 /** Chuẩn bị app thật với quyền thật trên trình mô phỏng, và trả máy về như cũ sau mỗi test. */
 class FarmRig : TestRule {
     val app: AppContainer get() = Phone.context.container
@@ -37,7 +45,7 @@ class FarmRig : TestRule {
             } catch (skipped: AssumptionViolatedException) {
                 throw skipped
             } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
-                val situation = situation()
+                val situation = app.situation()
                 Evidence.picture("loi-${description.testClass.simpleName}-${description.methodName}")
                 throw AssertionError("${e.message}\n$situation", e)
             } finally {
@@ -59,14 +67,6 @@ class FarmRig : TestRule {
         Simulator.start(Scene.CASTLE)
         Phone.open(Simulator.PACKAGE)
     }
-
-    /** Những gì app và trình mô phỏng đang nghĩ, để hiểu một test hỏng mà không cần xem lại logcat. */
-    private fun situation(): String = runCatching {
-        val engine = ui.engine; val game = Simulator.journal; val now = app.now()
-        val log = runBlocking { app.log.latest(15).first() }.reversed().joinToString("\n") { "  ${(it.timeMs - now) / 1_000} giây [${it.state}] ${it.message}" }
-        "App: ${ui.mode}, ${engine.state}, ${engine.cause}, ${engine.message}, một lượt nhận diện ${engine.recognitionMs ?: ui.probe?.tookMs} ms\n" +
-            "Trình mô phỏng: ${game.scene}, ${game.touches} chạm, ${game.missed} trượt, ${game.opponents} đối thủ, ${game.battles} trận\nNhật ký:\n$log"
-    }.getOrElse { "Không hỏi được tình trạng: $it" }
 
     private fun finish() {
         run(FarmCommand.CLOSE)

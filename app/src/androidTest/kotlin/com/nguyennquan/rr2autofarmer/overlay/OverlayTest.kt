@@ -9,7 +9,6 @@ import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.testing.Evidence
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
 import com.nguyennquan.rr2autofarmer.testing.Phone
-import com.nguyennquan.rr2autofarmer.testing.Scene
 import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.await
 import com.nguyennquan.rr2autofarmer.testing.awaitTrue
@@ -33,9 +32,10 @@ class OverlayTest {
     private val window: RectPx get() = await("cửa sổ nổi hiện") { overlay.hiddenAreas().firstOrNull() }
 
     @Before fun look() {
-        Phone.onMain { overlay.collapsed = true }
         rig.start(FarmCommand.PROBE)
         awaitTrue("cửa sổ nổi hiện") { overlay.isShown }
+        // Cửa sổ giữ chỗ cũ giữa các phiên, nên test trước có thể đã để nó ở nơi khác.
+        awaitTrue("cửa sổ nổi về chỗ ban đầu", 20) { overlay.stepAside(); overlay.isAside }
     }
 
     @After fun restore() = Phone.restoreDisplay()
@@ -88,7 +88,6 @@ class OverlayTest {
     }
 
     @Test fun movesAwayBeforeATapUnderIt() {
-        Simulator.start(Scene.TOUCHPAD)
         val screen = Phone.size; val middle = PointPx(screen.width / 2f, screen.height / 2f)
         moveTo(middle)
         val hand = GestureDispatcher({ rig.app.capture.geometry.value }, overlay::makeWay)
@@ -97,15 +96,15 @@ class OverlayTest {
         assertFalse("phải dời trước rồi mới chạm", runBlocking { hand.perform(aim) })
         awaitTrue("cửa sổ nổi tránh ra") { !window.contains(middle) }
         assertTrue(runBlocking { hand.perform(aim) })
-        assertEquals("cú chạm tới được game", 1, Simulator.journal.points.size)
+        awaitTrue("cú chạm tới được game") { Simulator.journal.touches == 1 }
     }
 
-    @Test fun whatItCoversIsNotRecognised() {
+    @Test fun whatItCoversIsNotRecognisedUntilItMovesBack() {
         val button = await("nút vào trận được nhận ra", 30) { rig.ui.probe?.observation?.takeIf { it.screen == ScreenKind.MAIN_MENU }?.find(UiElement.BATTLE_BUTTON) }
-        val geometry = rig.app.capture.geometry.value!!
-        moveTo(geometry.toDisplay(button.center))
-        val since = rig.app.now() + 1_000
-        val seen = await("một lượt nhận diện mới", 30) { rig.ui.probe?.observation?.takeIf { it.timeMs > since } }
-        assertTrue("nút bị che không được báo là thấy", seen.find(UiElement.BATTLE_BUTTON) == null)
+        moveTo(rig.app.capture.geometry.value!!.toDisplay(button.center))
+        assertFalse("người dùng vừa kéo tới đây thì chưa được giật lại", overlay.stepAside() || overlay.isAside)
+        await("một lượt nhìn không thấy nút đang bị che", 30) { rig.ui.probe?.observation?.takeIf { it.find(UiElement.BATTLE_BUTTON) == null } }
+        awaitTrue("cửa sổ nổi tự về chỗ ban đầu", 30) { overlay.isAside }
+        await("nút vào trận được nhận ra trở lại", 30) { rig.ui.probe?.observation?.find(UiElement.BATTLE_BUTTON) }
     }
 }

@@ -77,6 +77,22 @@ class SimulatedGame(
     /** Thời gian máy cần để nhận diện một khung hình. */
     var lookMs = 0L
 
+    /** Những gì cửa sổ nổi của app đang che. Không che gì vẫn có thể là đứng sai chỗ, ví dụ trên các ô quân. */
+    data class Cover(val screen: ScreenKind? = null, val number: NumberField? = null, val price: Boolean = false)
+
+    /** Khác `null` khi người dùng đã kéo cửa sổ nổi khỏi chỗ ban đầu. */
+    var cover: Cover? = null
+
+    /** Màn hình đang hiện mỗi lần app tự đưa cửa sổ nổi về chỗ ban đầu. */
+    val movedAwayOn = mutableListOf<ScreenKind>()
+
+    override fun clearView(): Boolean {
+        if (cover == null) return false
+        cover = null
+        movedAwayOn += screen
+        return true
+    }
+
     val currentCup: Int? get() = cups.getOrElse(opponent) { cups.last() }
 
     fun button(e: UiElement, x: Int, cost: Cost = Cost.None) = DetectedElement(e, RectPx(x, 600, x + 80, 660), 0.95f, cost)
@@ -139,12 +155,18 @@ class SimulatedGame(
     override suspend fun observe(request: ObservationRequest): ScreenObservation? {
         if (throwOnObserve) error("lỗi giả lập")
         advance()
-        val kind = overlay ?: screen
+        val hidden = cover
+        val kind = (overlay ?: screen).takeUnless { it == hidden?.screen } ?: ScreenKind.UNKNOWN
         fun n(v: Int?) = NumberReading(v, 0.95f, v?.toString() ?: "?")
         val numbers = when (kind) {
             ScreenKind.MAIN_MENU -> mapOf(NumberField.PEARLS to n(pearls), NumberField.GOLD to n(5_000), NumberField.FOOD to n(900))
             ScreenKind.OPPONENT -> mapOf(NumberField.OPPONENT_TROPHIES to n(currentCup))
             else -> emptyMap()
+        }.filterKeys { it != hidden?.number }
+        val elements = when {
+            kind == hidden?.screen || kind == ScreenKind.UNKNOWN && overlay == null -> emptyList()
+            hidden?.price == true -> elements().map { if (it.element == UiElement.ATTACK_BUTTON) it.copy(cost = Cost.Unknown) else it }
+            else -> elements()
         }
         val t = now() - since
         val hud = if (kind == ScreenKind.BATTLE) BattleHud(
@@ -156,7 +178,7 @@ class SimulatedGame(
         ) else null
         val seenAt = now()
         delay(lookMs)
-        return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements(), numbers, hud, if (kind == ScreenKind.OPPONENT) "opponent-$opponent" else null)
+        return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements, numbers, hud, if (kind == ScreenKind.OPPONENT) "opponent-$opponent" else null)
     }
 
     override suspend fun perform(gesture: Gesture): Boolean {
