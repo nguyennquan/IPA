@@ -54,9 +54,11 @@ class FloatingOverlay(context: Context) : OwnWindow {
     /** Phần màn hình dùng được lúc cửa sổ được đặt vào chỗ hiện tại. */
     private var placedOn = screen.clearArea
 
-    /** Vùng đang che và vùng vừa rời đi, vì ảnh chụp có thể còn hiện vị trí cũ thêm vài khung hình. */
+    /** Vùng đang che. */
     @Volatile private var area: RectPx? = null
-    @Volatile private var left: Pair<RectPx, Long>? = null
+
+    /** Các vùng vừa rời đi và lúc rời đi, vì ảnh chụp có thể còn hiện chỗ cũ, hay cỡ cũ, của cửa sổ thêm vài khung hình. */
+    @Volatile private var left = emptyList<Pair<RectPx, Long>>()
 
     /** Lần gần nhất người dùng chạm vào cửa sổ, và ngón tay đó còn đặt hay không. */
     @Volatile private var touchedAtMs = -USER_BUSY_MS
@@ -95,6 +97,9 @@ class FloatingOverlay(context: Context) : OwnWindow {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
     }
 
+    /** Chỗ được chọn cho cửa sổ. Khi to ra mà không còn vừa màn hình thì nó phải dịch khỏi đó, thu nhỏ lại thì nó về đó. */
+    private var chosen = params.x to params.y
+
     /** Hiện cửa sổ trên dịch vụ này. Khi dịch vụ kết nối lại thì gọi lại, vì cửa sổ cũ mất cùng kết nối cũ. */
     @MainThread
     fun show(service: AccessibilityService, content: @Composable () -> Unit) {
@@ -130,7 +135,7 @@ class FloatingOverlay(context: Context) : OwnWindow {
         root = null
         owner = null
         area = null
-        left = null
+        left = emptyList()
         fingerDown = false
     }
 
@@ -156,16 +161,23 @@ class FloatingOverlay(context: Context) : OwnWindow {
 
     /** Các vùng, theo tọa độ màn hình, mà bộ nhận diện phải bỏ qua. Gọi được từ mọi luồng. */
     fun hiddenAreas(): List<RectPx> {
-        val recent = left?.takeIf { sinceMs(it.second) < GHOST_MS }?.first
-        return listOfNotNull(area, recent)
+        // Phải đọc trước [left]: khi cửa sổ rời đi thì [left] được ghi trước, nên không lúc nào thiếu cả chỗ cũ lẫn chỗ mới.
+        val now = area
+        return listOfNotNull(now) + left.filter(::isRecent).map { it.first }
     }
+
+    private fun isRecent(place: Pair<RectPx, Long>) = sinceMs(place.second) < GHOST_MS
 
     /** Dời sang chỗ khác, hoặc thu nhỏ khi không còn chỗ. Gọi được từ mọi luồng. */
     override fun makeWay(points: List<PointPx>): Boolean {
         val window = area ?: return false
         val free = OverlayPlacement.makeWay(window, points, screen.clearArea, margin)
         if (free == window) return false
-        main.post { if (free == null) collapsed = true else moveTo(free.left, free.top) }
+        main.post {
+            if (free == null) collapsed = true
+            // Thu nhỏ thì ở nguyên tại chỗ: về lại chỗ cũ lúc này có thể đúng vào nơi app sắp chạm.
+            moveTo(free?.left ?: params.x, free?.top ?: params.y)
+        }
         return true
     }
 
@@ -210,9 +222,13 @@ class FloatingOverlay(context: Context) : OwnWindow {
     private fun dragBy(dx: Int, dy: Int) = moveTo(params.x + dx, params.y + dy)
 
     private fun moveTo(x: Int, y: Int) {
+        chosen = x to y
+        shiftTo(x, y)
+    }
+
+    private fun shiftTo(x: Int, y: Int) {
         val view = root ?: return
         if (params.x == x && params.y == y) return
-        area?.let { left = it to SystemClock.elapsedRealtime() }
         params.x = x
         params.y = y
         windows?.updateViewLayout(view, params)
@@ -223,10 +239,16 @@ class FloatingOverlay(context: Context) : OwnWindow {
         val view = root ?: return
         val at = placeOf(view)
         val window = RectPx(at[0], at[1], at[0] + view.width, at[1] + view.height)
-        area = window.takeIf { view.width > 0 && veils.isEmpty() }
+        val now = window.takeIf { view.width > 0 && veils.isEmpty() }
+        area?.takeIf { it != now }?.let { left = left.filter(::isRecent) + (it to SystemClock.elapsedRealtime()) }
+        area = now
+        if (now == null || view.dragging) return
         val room = screen.clearArea
-        val outside = window.left < room.left || window.top < room.top || window.right > room.right || window.bottom > room.bottom
-        if (area != null && (outside || room != placedOn) && !view.dragging) snapInside()
+        if (room != placedOn) return snapInside()
+        // Bảng mở rộng cao thấp theo chữ bên trong. Nó chỉ dịch khi không còn vừa, nếu không thì các nút chạy khỏi ngón tay.
+        val (x, y) = if (collapsed) chosen else params.x to params.y
+        val place = OverlayPlacement.keepInside(RectPx(x, y, x + view.width, y + view.height), room)
+        shiftTo(place.left, place.top)
     }
 
     /**

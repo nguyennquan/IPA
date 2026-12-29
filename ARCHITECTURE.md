@@ -91,6 +91,8 @@ Sơ đồ chỉ vẽ đường đi bình thường. Trong trận, `IN_BATTLE` đ
 
 Điểm quan trọng nhất: **`START_BATTLE` chỉ có một đường vào, từ `VALIDATE_OPPONENT`.** Sau khi khôi phục hoặc tiếp tục, app nhìn màn hình để biết mình ở đâu, nhưng không bao giờ được "nhận ra" mình đang ở bước tấn công.
 
+Thống kê không dựa vào đường đi bình thường. Rương được cộng ngay lúc biết nó đã mở, và vòng được khép ở mọi đường dẫn về lâu đài: chỉ cần một hộp quảng cáo che lâu đài là app đã đi qua `RECOVERY` thay vì `UPDATE_STATISTICS`.
+
 ## Chọn đối thủ
 
 1. `OpponentReader` đọc con số bằng hai cách độc lập: OCR (ML Kit) và so khớp từng chữ số với font của chính game (`DigitReader`). Khi hai cách chưa khớp, `NumberReader` phóng to riêng con số đó cho OCR đọc lại một lần. Vẫn khác nhau thì độ tin cậy bị hạ xuống dưới mọi ngưỡng cho phép.
@@ -123,7 +125,7 @@ Bốn thiết lập `AllowPremiumCurrencySpending`, `AllowPaidChest`, `AllowPaid
 5. `TextScale` chọn cỡ ảnh đưa vào OCR theo đơn vị giao diện của game, để chữ nhỏ nhất vẫn đủ lớn ở mọi độ phân giải.
 6. `LabelFinder` tìm nhãn tiếng Anh và tiếng Việt trong kết quả OCR, chịu được lỗi nhỏ.
 7. `ScreenClassifier` kết hợp chữ và biểu tượng thành một trong các loại màn hình, kèm độ tin cậy.
-8. Vùng bị cửa sổ nổi che được đánh dấu là không nhìn thấy, không đoán. Con số nào bị cửa sổ chạm vào, hoặc nằm sát nó, thì coi như chưa đọc được: "1250" mất chữ số cuối trông y hệt "125", và cả hai cách đọc số đều sẽ đồng ý là 125. Giá bị che là "chưa rõ giá", không phải "không mất tiền". Tên đối thủ bị che một nửa thì không dùng để phân biệt đối thủ.
+8. Vùng bị cửa sổ nổi che được đánh dấu là không nhìn thấy, không đoán. Con số nào bị cửa sổ chạm vào, hoặc nằm sát nó, thì coi như chưa đọc được: "1250" mất chữ số cuối trông y hệt "125", và cả hai cách đọc số đều sẽ đồng ý là 125. Giá bị che là "chưa rõ giá", không phải "không mất tiền". Tên đối thủ bị che một nửa thì không dùng để phân biệt đối thủ. Chỗ cửa sổ vừa rời đi còn được coi là bị che thêm 0,4 giây, vì ảnh chụp có thể vẫn hiện nó ở chỗ cũ, hoặc còn to như lúc mở rộng.
 
 `Mat` tạm nằm trong `matScope` và được giải phóng ngay cả khi có exception.
 
@@ -143,6 +145,7 @@ Game không có auto battle, và app không có bản đồ. Điều app biết,
 - Nơi ghi hình được tạo một lần cho cả phiên, luôn nằm ngang như game, dù người dùng thường bấm Bắt đầu lúc máy còn đứng dọc. Trước đây nơi ghi đổi cỡ theo màn hình, và trên emulator Android 14 app không nhận ra game nữa sau khi máy xoay.
 - `CaptureGeometry` tính phần nào của ảnh là màn hình lúc này (Android giữ đúng tỷ lệ và đặt vào giữa), và đổi tọa độ khung hình sang tọa độ màn hình.
 - `FarmForegroundService` có kiểu `mediaProjection`. Mỗi lần bắt đầu cần một lần đồng ý mới của người dùng.
+- `CaptureConsentActivity` hỏi lại khi Android dựng lại màn hình trong lúc đang hỏi. Hộp thoại của Android 13 không khai báo `configChanges`; bản cũ của nó khi bị hủy sẽ đóng luôn bản mới, và app nhận được câu trả lời "không" mà người dùng chưa hề bấm.
 - `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước. Chỗ nằm ban đầu ở giữa mép trái, giữa thanh tài nguyên và các ô quân của game, bên trong phần màn hình không bị camera khoét mất.
 - Khi không nhận ra màn hình, không đọc được số hoặc giá, và khi trận bắt đầu, engine gọi `ScreenObserver.clearView()` để cửa sổ nổi thu nhỏ và về chỗ ban đầu, rồi mới nhìn lại và mới tính là lỗi. Nếu biết chắc cửa sổ đang che thứ gì (`ScreenObservation.mustSee`), như một con số, một cái giá hay một cái rương đã khoanh vùng, app đưa vùng đó vào `clearView` để cửa sổ sang chỗ gần nhất không che nó.
 - Người dùng vừa chạm vào cửa sổ thì nó đứng yên thêm 8 giây. Trong lúc đó engine chờ, không tính là lỗi, nhưng không chờ quá 12 giây: sau đó con số bị che được xử lý như con số không đọc được.

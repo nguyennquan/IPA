@@ -34,9 +34,10 @@ sealed interface ChestChoice {
  * Chọn rương trong một lần vào Phòng Vận may. Chỉ mở rương miễn phí, mỗi rương một lần.
  *
  * Một rương chỉ được mở sau khi trông miễn phí ở [SURE_LOOKS] lần nhìn liên tiếp. Rương được coi là đã mở khi game hiện vật
- * phẩm hoặc bẫy, hoặc khi chính nó đổi hình sau cú chạm.
+ * phẩm hoặc bẫy, hoặc khi chính nó đổi hình sau cú chạm. [counted] được gọi ngay lúc đó, đúng một lần cho mỗi rương: phiên có
+ * thể dừng hoặc rẽ sang bước khôi phục trước khi rời phòng.
  */
-class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
+class ChestManager(private val order: ChestOrder, seed: Long = 1L, private val counted: () -> Unit = {}) {
     private class Known(val center: PointPx, val reachX: Float, val reachY: Float) {
         var closedLook: Look? = null
         var freeLooks = 0
@@ -46,8 +47,10 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
 
     private val random = Random(seed)
     private val known = ArrayList<Known>()
-    private var pending: Known? = null
-    private var pendingSince = 0L
+
+    /** Rương vừa chạm mà chưa biết đã mở hay chưa. Hết lúc chờ vẫn nhớ nó, vì game có thể phản hồi muộn. */
+    private var tapped: Known? = null
+    private var tappedAt = 0L
     private var changedSince: Long? = null
     private var emptySince: Long? = null
     private var unclearSince: Long? = null
@@ -55,11 +58,9 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
     /** Từ lúc này chưa có thêm rương nào để mở. */
     private var idleSince: Long? = null
 
-    val openedCount: Int get() = known.count { it.opened }
-
     fun beginVisit() {
         known.clear()
-        pending = null
+        tapped = null
         emptySince = null
         unclearSince = null
         idleSince = null
@@ -96,12 +97,8 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
 
     /** Vừa chạm một rương và game chưa phản hồi xong. */
     private fun waitsForGame(observation: ScreenObservation, now: Long): Boolean {
-        val chest = pending ?: return false
-        if (!hasChanged(chest, observation)) {
-            if (now - pendingSince < RESPONSE_MS) return true
-            pending = null
-            return false
-        }
+        val chest = tapped ?: return false
+        if (!hasChanged(chest, observation)) return now - tappedAt < RESPONSE_MS
         val since = changedSince ?: now.also { changedSince = it }
         if (now - since < REVEAL_MS) return true
         onOpened()
@@ -112,15 +109,15 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
         val entry = entryOf(chest)
         entry.closedLook = chest.look
         entry.taps++
-        pending = entry
-        pendingSince = now
+        tapped = entry
+        tappedAt = now
         changedSince = null
     }
 
     /** Game đã phản hồi cú nhấn gần nhất (hiện vật phẩm, phần thưởng hoặc bẫy). */
     fun onOpened() {
-        pending?.opened = true
-        pending = null
+        tapped?.let { it.opened = true; counted() }
+        tapped = null
         idleSince = null
     }
 

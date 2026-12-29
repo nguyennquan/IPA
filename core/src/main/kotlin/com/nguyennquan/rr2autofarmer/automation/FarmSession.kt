@@ -22,7 +22,7 @@ internal class FarmSession(val settings: FarmSettings, val now: () -> Long, priv
     val statistics = StatisticsManager(now)
     val scanner = OpponentScanner(settings)
     val resources = ResourceTracker(settings.confidenceThreshold)
-    val chests = ChestManager(settings.chestOrder, seed = now())
+    val chests = ChestManager(settings.chestOrder, seed = now(), counted = statistics::chestOpened)
     val monitor = BattleMonitor(settings)
     val troops = TroopController(settings)
     val spells = SpellController(settings)

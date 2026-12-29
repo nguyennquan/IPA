@@ -11,6 +11,7 @@ import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -32,8 +33,23 @@ class CaptureTest {
         rig.run(FarmCommand.START)
         Phone.answerCapture(allow = false)
         awaitTrue("app giải thích vì sao không chạy") { rig.ui.notice != null }
+        assertFalse("đã từ chối thì không hỏi lại", Phone.asksForCapture())
         assertEquals(RunMode.NONE, rig.ui.mode); assertNull(rig.app.capture.geometry.value)
         assertEquals(0, rig.touchesDuring(3))
+    }
+
+    /** Hộp thoại của Android 13 tự đóng và trả lời "không" khi máy xoay. Người dùng chưa từ chối, nên app phải hỏi lại. */
+    @Test fun asksAgainWhenThePhoneTurnsDuringTheRequest() {
+        Phone.open(Phone.context.packageName)
+        Phone.hold(upright = true)
+        Phone.awaitSteadyDisplay()
+        rig.run(FarmCommand.PROBE)
+        awaitTrue("hộp thoại xin ghi màn hình", 20) { Phone.asksForCapture() }
+        Phone.hold(upright = false)
+        Phone.awaitSteadyDisplay()
+        assertTrue("vẫn đang hỏi, app báo: ${rig.ui.notice}", Phone.asksForCapture())
+        Phone.answerCapture(allow = true)
+        awaitTrue("phiên bắt đầu", 30) { rig.ui.mode == RunMode.PROBE }
     }
 
     /** Như người dùng thật: bấm Bắt đầu lúc cầm máy dọc, rồi game mở ra và tự xoay ngang. */

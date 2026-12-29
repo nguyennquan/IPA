@@ -79,7 +79,7 @@ class StatisticsManager(private val now: () -> Long) {
 
     fun loopCompleted() = state.update { it.copy(loops = it.loops + 1, loopRunMs = it.runtimeMs(now())) }
 
-    fun chestsOpened(count: Int) = state.update { it.copy(chestsOpened = it.chestsOpened + count) }
+    fun chestOpened() = state.update { it.copy(chestsOpened = it.chestsOpened + 1) }
 
     fun pearls(initial: Int?, current: Int?, earned: Int) = state.update { it.copy(initialPearls = initial, currentPearls = current, earnedPearls = earned) }
 

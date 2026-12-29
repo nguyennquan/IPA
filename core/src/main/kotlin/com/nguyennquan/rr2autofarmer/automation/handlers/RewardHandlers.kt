@@ -116,16 +116,21 @@ internal object CollectItemsHandler : StateHandler {
     }
 }
 
+/**
+ * App đã về lâu đài nên vòng đang chạy khép lại, và lần sau vào Phòng Vận may là một lần mới. Bước UPDATE_STATISTICS gọi khi về
+ * theo đường thường; khi một hộp thoại che lâu đài thì bước khôi phục đi thẳng tới MAIN_MENU, và chính bước đó gọi.
+ */
+internal fun FarmSession.closeLoop() {
+    chests.beginVisit()
+    if (loopOpen) statistics.loopCompleted()
+    loopOpen = false
+}
+
 internal object StatisticsHandler : StateHandler {
     override fun request(session: FarmSession, state: GameState): ObservationRequest? = null
 
     override fun handle(session: FarmSession, state: GameState): Step {
-        session.statistics.chestsOpened(session.chests.openedCount)
-        session.chests.beginVisit()
-        if (session.loopOpen) {
-            session.loopOpen = false
-            session.statistics.loopCompleted()
-        }
+        session.closeLoop()
         return Step.Go(GameState.RETURN_TO_MENU, "hết một vòng")
     }
 }

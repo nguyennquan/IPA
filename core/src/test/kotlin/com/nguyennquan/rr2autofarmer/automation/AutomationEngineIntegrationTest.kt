@@ -102,6 +102,36 @@ class AutomationEngineIntegrationTest {
         assertEquals(4, e.stats.chestsOpened); assertEquals(4 + 3 * 3, e.stats.earnedPearls)
     }
 
+    @Test fun `an offer that covers the castle right after the chamber hides neither chests nor loops from the statistics`() = runTest {
+        val g = game().apply { offersAtCastle = true }
+        val e = engine(g, real.copy(maximumBattles = 3))
+        drive(e, 600_000)
+        assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause); assertFalse(UiElement.BUY_BUTTON in g.tapped)
+        assertEquals("mỗi lần về lâu đài đều phải đóng quảng cáo", 4, e.stats.recoveries)
+        assertEquals(3, e.stats.wins); assertEquals("số rương", 3 * 2, e.stats.chestsOpened); assertEquals("số vòng", 3, e.stats.loops)
+    }
+
+    @Test fun `a battle whose result was never seen closes its loop but is neither won nor lost`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 2))
+        drive(e, 600_000) {
+            while (e.stats.battles == 0) kotlinx.coroutines.delay(50)
+            g.show(ScreenKind.MAIN_MENU)
+        }
+        assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause); assertEquals(2, e.stats.battles)
+        assertEquals(1, e.stats.wins); assertEquals(0, e.stats.losses); assertEquals(2, e.stats.loops)
+    }
+
+    @Test fun `chests that were opened before the user stopped are in the statistics`() = runTest {
+        val g = game(chests = 5, trapAt = 5)
+        val e = engine(g)
+        drive(e, 300_000) {
+            while (g.tapped.count { it == UiElement.KEEP_BUTTON } < 2) kotlinx.coroutines.delay(50)
+            e.stop()
+        }
+        assertEquals(HaltCause.USER, e.now.cause); assertEquals(2, e.stats.chestsOpened)
+    }
+
     @Test fun `chests that are not recognised pause with advice instead of a long wait`() = runTest {
         val g = game().apply { chestsRecognised = false }
         val e = engine(g)

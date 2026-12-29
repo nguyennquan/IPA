@@ -41,9 +41,9 @@ class FarmLoopTest {
             """
             Kết thúc: ${rig.ui.engine.cause} ${rig.ui.engine.message}
             Thời gian: ${"%.1f".format(minutes)} phút, trung bình mỗi vòng ${told.averageLoopSeconds?.let { "%.1f".format(it) }} giây
-            Trận: ${seen.battles} (thắng ${seen.wins}, thua ${seen.losses}), vòng khép kín ${seen.loops}
+            Trận: ${seen.battles} (thắng ${seen.wins}, thua ${seen.losses}), vòng khép kín ${seen.loops}, app đếm ${told.loops}
             Đối thủ: đã hiện ${seen.opponents}, app đếm ${told.searched}, bỏ qua ${told.skipped}; cup đã đánh ${seen.attackedCups}
-            Rương: ${seen.chests}, chạm lại rương đã mở ${seen.reopenedChests}
+            Rương: ${seen.chests}, app đếm ${told.chestsOpened}, chạm lại rương đã mở ${seen.reopenedChests}
             Ngọc tím: ${Simulator.START_PEARLS} thành ${seen.pearls}, app đọc ${told.initialPearls} thành ${told.currentPearls}, kiếm được ${told.earnedPearls}
             Vàng app đếm đã dùng: ${told.goldSpent}; thức ăn: ${told.foodSpent} (thật ${Simulator.START_FOOD - seen.food})
             Quân đã gọi ${seen.troops}, phép đã dùng ${seen.spells}, chạm ô đang hồi ${seen.wastedSlotTaps}
@@ -59,7 +59,7 @@ class FarmLoopTest {
         assertEquals("không mở lại rương", 0, seen.reopenedChests)
         assertEquals(wanted, seen.battles)
         assertEquals("trận nào hero không bị đánh gục thì phải tới được cổng thành", wanted - wanted / DEADLY_EVERY, seen.wins)
-        assertEquals("số trận", seen.battles, told.battles); assertEquals("số trận thắng", seen.wins, told.wins); assertEquals("số trận thua", seen.losses, told.losses)
+        assertEquals("số trận", seen.battles, told.battles); assertEquals("số trận thắng", seen.wins, told.wins); assertEquals("số trận thua", seen.losses, told.losses); assertEquals("số vòng", seen.loops, told.loops)
         assertEquals("số đối thủ", seen.opponents, told.searched); assertEquals("số rương", seen.chests, told.chestsOpened)
         assertEquals("rương mở đầu tiên sau mỗi trận thắng cho ngọc tím", Simulator.START_PEARLS + seen.wins * Simulator.CHEST_PEARLS, seen.pearls)
         assertEquals("ngọc tím hiện tại", seen.pearls, told.currentPearls); assertEquals("ngọc tím kiếm được", seen.pearls - Simulator.START_PEARLS, told.earnedPearls)

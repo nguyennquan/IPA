@@ -53,6 +53,7 @@ internal object MainMenuHandler : StateHandler {
             session.warn("Trận trước không thấy màn hình kết quả nên không tính thắng hay thua")
             session.battleOpen = false
         }
+        session.closeLoop()
         session.menuFrames = 0
         return if (session.settings.autoSearchOpponent) Step.Go(GameState.CHECK_RESOURCES, "đang ở lâu đài") else Step.Wait()
     }

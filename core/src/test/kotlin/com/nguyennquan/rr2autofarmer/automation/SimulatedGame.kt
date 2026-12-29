@@ -143,6 +143,9 @@ class SimulatedGame(
 
     private fun hiddenChest() = chestUnderFirstPlace?.takeIf { !awayFromFirstPlace }
 
+    /** Mỗi lần về lâu đài là một hộp quảng cáo hiện ngay, nên app thấy hộp đó trước khi kịp thấy lâu đài. */
+    var offersAtCastle = false
+
     val currentCup: Int? get() = cups.getOrElse(opponent) { cups.last() }
 
     fun button(e: UiElement, x: Int, cost: Cost = Cost.None) = DetectedElement(e, RectPx(x, 600, x + 80, 660), 0.95f, cost)
@@ -153,6 +156,10 @@ class SimulatedGame(
         screen = next
         looksAtOpponent = 0
         since = at
+        if (next == ScreenKind.MAIN_MENU && offersAtCastle) {
+            overlay = ScreenKind.OFFER
+            overlayElements = listOf(button(UiElement.BUY_BUTTON, 600, Cost.RealMoney), button(UiElement.CLOSE_BUTTON, 1100))
+        }
     }
 
     fun search() {

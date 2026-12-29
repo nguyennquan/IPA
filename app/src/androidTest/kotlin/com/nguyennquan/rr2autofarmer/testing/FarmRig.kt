@@ -104,16 +104,7 @@ class FarmRig : TestRule {
         val mustAsk = app.capture.geometry.value == null
         if (mustAsk) Phone.awaitSteadyDisplay()
         run(command)
-        if (mustAsk) {
-            // Android có lúc tự đóng hộp thoại ngay khi vừa hiện, và app báo đúng là chưa được phép. Người dùng sẽ bấm Bắt đầu lần
-            // nữa. Việc này được ghi lại cùng nguyên nhân chứ không bỏ qua trong im lặng.
-            awaitTrue("hộp thoại xin ghi màn hình", 20) { Phone.asksForCapture() || ui.notice?.startsWith("Bạn chưa cho phép ghi màn hình") == true }
-            if (!Phone.asksForCapture()) {
-                Evidence.write("hop-thoai-ghi-hinh-bi-dong-$test.txt", "Android tự đóng hộp thoại xin ghi màn hình, phải bấm lại một lần\n${Phone.systemStory("MediaProjectionPermission", "CaptureConsent")}")
-                run(command)
-            }
-            Phone.answerCapture(allow = true)
-        }
+        if (mustAsk) Phone.answerCapture(allow = true)
         val mode = if (command == FarmCommand.PROBE) RunMode.PROBE else RunMode.FARM
         awaitTrue("phiên bắt đầu", 30) { ui.mode == mode && (mode == RunMode.PROBE || ui.engine.state != GameState.IDLE) }
     }

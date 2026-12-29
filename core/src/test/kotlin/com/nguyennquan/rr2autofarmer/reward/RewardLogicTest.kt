@@ -26,7 +26,9 @@ class RewardLogicTest {
         freeOpens?.let { mapOf(NumberField.FREE_OPENS to NumberReading(it, 0.95f, "$it")) } ?: emptyMap(),
     )
 
-    private fun manager(order: ChestOrder = ChestOrder.LEFT_TO_RIGHT) = ChestManager(order, seed = 7).also { it.beginVisit() }
+    private var opened = 0
+
+    private fun manager(order: ChestOrder = ChestOrder.LEFT_TO_RIGHT) = ChestManager(order, seed = 7) { opened++ }.also { it.beginVisit() }
 
     /** Rương được chọn sau hai lần nhìn cùng một cảnh. */
     private fun ChestManager.pick(o: ScreenObservation, now: Long = 0) = next(o, now).let { (next(o, now) as? ChestChoice.Open)?.chest?.bounds?.left }
@@ -59,7 +61,7 @@ class RewardLogicTest {
         assertEquals(500, m.pick(o))
         m.onTapped(chest(500), 0); m.onOpened()
         assertEquals(ChestChoice.Done, m.next(o, 60_000))
-        assertEquals(2, m.openedCount)
+        assertEquals(2, opened)
     }
 
     @Test fun `a chest that changed its look after the tap is open and the next one is chosen`() {
@@ -67,7 +69,7 @@ class RewardLogicTest {
         m.onTapped(chest(100), 0)
         assertEquals("vật phẩm có thể sắp hiện ra nên chưa chạm vội", ChestChoice.Wait, m.next(after, 1_000))
         assertEquals(500, m.pick(after, 3_000))
-        assertEquals(1, m.openedCount)
+        assertEquals(1, opened)
     }
 
     @Test fun `the last chest is not tapped again after it opened on the spot`() {
@@ -75,14 +77,14 @@ class RewardLogicTest {
         m.onTapped(chest(100), 0)
         m.next(after, 1_000)
         assertEquals(listOf(ChestChoice.Done, ChestChoice.Done), listOf(m.next(after, 3_000), m.next(after, 12_000)))
-        assertEquals(1, m.openedCount)
+        assertEquals(1, opened)
     }
 
     @Test fun `a slight shimmer is not an opening`() {
         val m = manager(); val shimmer = chamber(chest(100, brightness = CLOSED + 8))
         m.onTapped(chest(100), 0)
         assertEquals(ChestChoice.Wait, m.next(shimmer, 1_000)); assertEquals(ChestChoice.Wait, m.next(shimmer, 5_000))
-        assertEquals(0, m.openedCount)
+        assertEquals(0, opened)
     }
 
     @Test fun `a chamber where no chest is recognised is reported after a short while`() {
@@ -133,7 +135,16 @@ class RewardLogicTest {
         assertEquals(100, m.pick(o, 7_000))
         m.onTapped(chest(100), 7_000)
         assertEquals(ChestChoice.Done, m.next(o, 14_000))
-        assertEquals(0, m.openedCount)
+        assertEquals(0, opened)
+    }
+
+    @Test fun `a chest is still counted when the game answers after the wait is over`() {
+        val m = manager(); val o = chamber(chest(100), chest(500))
+        m.onTapped(chest(100), 0)
+        assertEquals("đã chờ đủ lâu nên tính chạm lại", 100, m.pick(o, 7_000))
+        m.onOpened()
+        assertEquals("vật phẩm hiện ra trước khi kịp chạm lại", 500, m.pick(o, 9_000))
+        assertEquals(1, opened)
     }
 
     // --- tài nguyên ---

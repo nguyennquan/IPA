@@ -21,8 +21,11 @@ import android.view.Surface
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
+import com.nguyennquan.rr2autofarmer.capture.CaptureConsentActivity
 import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
@@ -111,12 +114,33 @@ object Phone {
         .filter { line -> "configuration_changed" in line || listOf("create_activity", "relaunch", "finish_activity").any(line::contains) && about.any(line::contains) }
         .takeLast(20).joinToString("\n") { it.drop(6).take(180) }
 
-    /** Trả lời hộp thoại xin ghi màn hình của hệ thống. */
+    /**
+     * Trả lời hộp thoại xin ghi màn hình của hệ thống, tới khi app nhận được câu trả lời. Android 13 có lúc tự đóng hộp thoại, ví dụ
+     * khi tính lại màu giao diện sau lần xoay máy trước đó, và app hỏi lại; người dùng cũng sẽ trả lời lại. Lần đó được ghi lại chứ
+     * không bỏ qua trong im lặng.
+     */
     fun answerCapture(allow: Boolean) {
         await("hộp thoại xin ghi màn hình", 20) { captureButton(allow) }
-        SystemClock.sleep(300) // hộp thoại bỏ qua cú chạm trong lúc còn đang mở ra
-        captureButton(allow)?.let(::tap)
-        awaitTrue("hộp thoại xin ghi màn hình đóng lại") { captureButton(allow) == null }
+        var answers = 0
+        awaitTrue("app nhận được câu trả lời về ghi màn hình", 30) {
+            if (asksForCapture()) {
+                if (++answers > 1) Evidence.write("hoi-lai-quyen-ghi-hinh-${SystemClock.elapsedRealtime() / 1_000}.txt", "App phải hỏi lại quyền ghi màn hình\n${systemStory("MediaProjectionPermission", "CaptureConsent")}")
+                SystemClock.sleep(300) // hộp thoại bỏ qua cú chạm trong lúc còn đang mở ra
+                captureButton(allow)?.let(::tap)
+                awaitTrue("hộp thoại xin ghi màn hình đóng lại") { captureButton(allow) == null }
+            }
+            !waitsForCaptureAnswer()
+        }
+    }
+
+    /** Màn hình xin quyền của app còn mở, kể cả trong lúc hộp thoại của hệ thống đang được dựng lại. */
+    private fun waitsForCaptureAnswer(): Boolean {
+        var waits = false
+        onMain {
+            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+            waits = Stage.entries.filter { it != Stage.DESTROYED }.flatMap(monitor::getActivitiesInStage).any { it is CaptureConsentActivity && !it.isFinishing }
+        }
+        return waits
     }
 
     // --- màn hình ---
@@ -162,9 +186,8 @@ object Phone {
     }
 
     /**
-     * Sau khi màn hình đổi cỡ, Android còn đổi cấu hình thêm vài lần trong nhiều giây, ví dụ khi tính lại màu giao diện theo hình
-     * nền. Mỗi lần như thế nó dựng lại hộp thoại xin ghi màn hình và báo cho app là bị từ chối. Người dùng thật không gặp chuyện
-     * này vì họ không đổi độ phân giải ngay trước khi bấm Bắt đầu, nên test phải đợi cho qua.
+     * Sau khi màn hình đổi cỡ hoặc xoay, Android còn đổi cấu hình thêm vài lần trong nhiều giây, ví dụ khi tính lại màu giao diện
+     * theo hình nền, và mỗi lần như thế nó dựng lại những màn hình đang mở. Đợi cho qua thì test chỉ thấy đúng thay đổi nó gây ra.
      */
     fun awaitSteadyDisplay() {
         if (!restless) return

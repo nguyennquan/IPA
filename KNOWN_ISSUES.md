@@ -31,7 +31,7 @@ Cách tự kiểm chứng an toàn: **Kiểm tra nhận diện**, rồi **Chạy
 - **Lần đầu mở game toàn màn hình**, Android phủ lời nhắc về cách thoát toàn màn hình lên game. Bạn bấm xác nhận một lần, app không bấm thay.
 - **Hãng máy có thể tắt app chạy nền** để tiết kiệm pin. Cho app chạy không giới hạn ở mục Quyền.
 - **Bảng tiện ích chơi game hoặc cảnh báo của hệ thống đè lên game** làm app tạm dừng. Dòng lý do ghi gói nào đang che.
-- **Đổi cỡ hiển thị hay độ phân giải trong lúc Android đang hỏi quyền ghi màn hình** làm hộp thoại tự đóng. Bấm Bắt đầu lại.
+- **Hộp thoại xin ghi màn hình có thể hiện lại lần nữa.** Trên Android 13, hộp thoại này của hệ thống tự đóng khi máy xoay, đổi cỡ hiển thị hoặc đổi giao diện sáng tối trong lúc đang hỏi, và tự trả lời "không" thay bạn. App nhận ra và hỏi lại ngay.
 
 ## Giới hạn của app
 

@@ -33,6 +33,8 @@ import org.junit.Rule
 import org.junit.Test
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /** Cửa sổ nổi hiện trên game nhưng không cản nhận diện và không cản cú chạm của app. */
 class OverlayTest {
@@ -70,12 +72,24 @@ class OverlayTest {
         assertTrue("có đủ nút", Phone.find(FarmCommand.STOP.label) != null && Phone.find(FarmCommand.EMERGENCY_STOP.label) != null)
         Evidence.picture("cua-so-noi-mo-rong")
         Phone.press("Thu nhỏ")
-        awaitTrue("thu nhỏ") { overlay.collapsed && window.height < small.height * 2 }
+        awaitTrue("thu nhỏ") { overlay.collapsed && window == small }
 
         val screen = Phone.size
         Phone.drag(window.center, PointPx(screen.width - 5f, screen.height - 5f), steps = 30)
         awaitTrue("vẫn nằm trọn trong màn hình") { window.let { it.left >= 0 && it.top >= 0 && it.right <= screen.width && it.bottom <= screen.height && it.left > screen.width / 2 } }
         assertEquals("kéo cửa sổ nổi không chạm vào game", 0, Simulator.journal.touches)
+    }
+
+    /** Gần mép dưới, bảng mở rộng phải dịch lên cho vừa màn hình. Nếu thu nhỏ rồi mà vẫn nằm lại đó thì nó che thứ người dùng không định che. */
+    @Test fun goesBackToItsPlaceWhenCollapsed() {
+        val bottom = Phone.size.height
+        Phone.drag(window.center, PointPx(window.center.x, bottom - 5f), steps = 30)
+        awaitTrue("nằm sát mép dưới") { window.bottom == bottom }
+        val place = window
+        Phone.tap(expander)
+        awaitTrue("bảng mở rộng dịch lên cho vừa") { !isOneLine && window.let { it.top < place.top && it.bottom <= bottom } }
+        Phone.press("Thu nhỏ")
+        awaitTrue("về lại $place") { window == place }
     }
 
     @Test fun aSlowDragFollowsTheFinger() {
@@ -86,6 +100,31 @@ class OverlayTest {
         val moved = window
         assertEquals("quãng đường ngang", 120f, (moved.left - from.left).toFloat(), 8f)
         assertEquals("quãng đường dọc", 60f, (moved.top - from.top).toFloat(), 8f)
+    }
+
+    /** Ảnh chụp có thể còn hiện cửa sổ ở chỗ cũ, hay còn to như cũ, thêm vài khung hình. Mọi chỗ vừa rời đi trong lúc đó vẫn phải được báo. */
+    private fun reportsWhatItJustLeftDuring(action: () -> Unit) {
+        val said = ArrayList<Pair<Long, List<RectPx>>>()
+        val done = AtomicBoolean()
+        val watcher = thread { while (!done.get()) { said += SystemClock.elapsedRealtime() to overlay.hiddenAreas(); SystemClock.sleep(10) } }
+        action()
+        done.set(true)
+        watcher.join()
+        for ((at, areas) in said) {
+            val lately = said.filter { it.first in at - 100..at }.mapNotNull { it.second.firstOrNull() }.toSet()
+            assertTrue("chỉ báo $areas, thiếu ${lately - areas.toSet()}", areas.containsAll(lately))
+        }
+    }
+
+    @Test fun reportsEveryPlaceItWasJustDraggedFrom() = reportsWhatItJustLeftDuring { Phone.drag(window.center, middle, steps = 30) }
+
+    @Test fun reportsTheOpenPanelForAMomentAfterItCollapsed() {
+        Phone.tap(expander)
+        awaitTrue("mở rộng") { !isOneLine }
+        reportsWhatItJustLeftDuring {
+            Phone.press("Thu nhỏ")
+            awaitTrue("thu nhỏ") { isOneLine }
+        }
     }
 
     /**
