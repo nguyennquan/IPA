@@ -139,7 +139,7 @@ Mọi màn hình sau bước đăng nhập **chưa được nhìn thấy**.
 ## Chưa rõ, cần kiểm tra trên game thật
 
 - Hình dạng màn hình lúc đang tìm đối thủ và lúc tải trận.
-- Vị trí và hình dáng các rương trong Phòng Vận may. Game vẽ rương bằng mô hình 3D nên trong file không có ảnh rương để làm mẫu; bạn phải khoanh vùng.
+- Vị trí và hình dáng các rương trong Phòng Vận may. Game vẽ rương bằng mô hình 3D nên trong file không có ảnh rương để làm mẫu. Vị trí cũng không đọc trước được: code đặt tối đa 6 rương vào các điểm `helper_chest` của mô hình phòng (`treasure_chamber_scene_a`, `_b` hoặc `_c.smodel`), mà cả ba mô hình đều không có trong XAPK, game tải về sau. Bạn phải khoanh vùng, nhưng chỉ một lần cho mỗi máy: camera của phòng đứng yên, chỉ khác nhau theo tỷ lệ màn hình.
 - Trận thật có đúng như mục "Trận đấu" ở trên không: camera, tốc độ hero, thời gian trận.
 - Rương ngọc tím hoặc vàng trả thưởng tại chỗ hay qua hộp thoại. App xử lý cả hai.
 - Máy chủ của game có từ chối emulator hay không. Trong code của chính game, cả phần native lẫn phần Java, không thấy đoạn nào kiểm tra emulator hay root. Những đoạn như vậy chỉ có trong các SDK đi kèm để quảng cáo, đo lường và báo lỗi (AppLovin, AppsFlyer, Pangle, BidMachine, Unity Ads, Google Ads, Crashlytics).

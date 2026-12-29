@@ -27,7 +27,7 @@ Có ảnh sẵn thì bấm **Chọn ảnh từ máy**. Ảnh phải là ảnh ch
 
 Mẹo khoanh vùng số: lấy đủ chiều cao chữ số, chừa một chút lề hai bên, đừng để biểu tượng bên cạnh lọt vào.
 
-Với hero và thanh máu, khoanh lúc màn hình đang ở trong trận. Với rương, khoanh từng rương; vùng Rương nhận nhiều khung.
+Với hero và thanh máu, khoanh lúc màn hình đang ở trong trận. Với rương, khoanh từng rương; vùng Rương nhận nhiều khung. Theo code của game, rương và camera trong phòng đứng yên, nên khoanh một lần là dùng được cho các lần sau.
 
 ## Cắt ảnh mẫu
 

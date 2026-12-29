@@ -288,10 +288,11 @@ object Phone {
 
     /**
      * Vùng [area] của màn hình đang cầm, tính bằng pixel thật của tấm nền theo hướng tự nhiên. Android 13 trở lên ghi vị trí cửa sổ
-     * theo cách này; màn hình đổi cỡ bằng "wm size" chỉ chiếm một phần tấm nền.
+     * theo cách này; màn hình đổi cỡ bằng "wm size" chỉ chiếm một phần tấm nền. Thiết bị chạm không gắn với màn hình nào, như trên
+     * Android Emulator, có một dòng riêng toàn số 0 với displayId=-1.
      */
     private fun onPanel(area: RectPx, input: String): RectPx {
-        val viewport = input.lines().first { "Viewport INTERNAL" in it }
+        val viewport = input.lines().firstOrNull { "Viewport INTERNAL" in it && "displayId=0," in it } ?: return area
         fun numbers(name: String) = Regex("""$name=\[([^]]+)]""").find(viewport)!!.groupValues[1].split(',').map { it.trim().toFloat() }
         val screen = numbers("logicalFrame"); val used = numbers("physicalFrame"); val (width, height) = numbers("deviceSize")
         fun x(at: Int) = used[0] + (at - screen[0]) * (used[2] - used[0]) / (screen[2] - screen[0])

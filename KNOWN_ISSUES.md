@@ -35,7 +35,7 @@ Cách tự kiểm chứng an toàn: **Kiểm tra nhận diện**, rồi **Chạy
 
 ## Giới hạn của app
 
-- **Rương phải được khoanh vùng** ở mục Căn chỉnh. Game vẽ rương bằng mô hình 3D nên trong file không có ảnh nào làm mẫu được. Không thấy rương nào sau 10 giây thì app tạm dừng và nhắc bạn.
+- **Rương phải được khoanh vùng** ở mục Căn chỉnh, một lần cho mỗi máy. Game vẽ rương bằng mô hình 3D nên trong file không có ảnh nào làm mẫu được, còn mô hình phòng chứa vị trí rương thì không nằm trong XAPK. Không thấy rương nào sau 10 giây thì app tạm dừng và nhắc bạn.
 - **Rương trông không giống miễn phí thì app không mở.** Thấy một con số, hoặc một hình giống viên đá quý trên rương, là app chờ rồi tạm dừng để bạn tự xem. App thà bỏ sót rương miễn phí còn hơn bấm nhầm rương tốn đá quý.
 - **Máu hero, đồng hồ trận và vị trí hero** chỉ dùng được khi bạn khoanh vùng. Không khoanh thì app vẫn đánh, nhưng không ưu tiên phép hồi máu theo máu thật và phát hiện game treo chậm hơn.
 - **App không biết bản đồ.** Hero đi theo hướng đọc từ mã của game, thấy mặt đất đứng yên thì thử hướng khác. Cách dò này chỉ bù được khi camera thật lệch khoảng 40° trở lại. Thử trên tám con đường tự dựng: lệch 40° thắng 5 đến 7, lệch 90° thắng nhiều nhất 3.
