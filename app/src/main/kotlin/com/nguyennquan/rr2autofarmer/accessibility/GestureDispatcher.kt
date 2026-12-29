@@ -17,7 +17,7 @@ interface OwnWindow {
     /** Người dùng đang bấm trong đó. */
     val isInUse: Boolean
 
-    /** App sắp chạm các điểm này. Trả về `true` nếu cửa sổ phải tránh ra, khi đó người gọi chưa được chạm vội. */
+    /** App sắp đặt ngón tay xuống các điểm này. Trả về `true` nếu cửa sổ phải tránh ra, khi đó người gọi chưa được chạm vội. */
     fun makeWay(points: List<PointPx>): Boolean
 
     /** App bắt đầu chạm, hoặc đã nhấc hết tay. */
@@ -36,9 +36,10 @@ class GestureDispatcher(private val geometry: () -> CaptureGeometry?, private va
             while (overlay.isInUse) delay(USER_CHECK_MS)
             val service = AccessibilityGestureService.connected.value ?: return GestureResult.REFUSED
             val shown = geometry() ?: return GestureResult.REFUSED
-            val plan = GesturePlan.of(gesture).run { copy(fingers = fingers.map { it.copy(at = shown.toDisplay(it.at)) }) }
+            val plan = GesturePlan.of(gesture).run { copy(fingers = fingers.map { it.copy(from = shown.toDisplay(it.from), at = shown.toDisplay(it.at)) }) }
             // Cửa sổ nổi vừa dời nên khung hình đã cũ: báo chưa làm được để engine nhìn lại rồi mới chạm.
-            if (overlay.makeWay(plan.fingers.map { it.at })) return GestureResult.REFUSED
+            // Cửa sổ nào nhận ngón tay là do chỗ đặt xuống quyết định, sau đó kéo đi đâu cũng vẫn là cửa sổ đó.
+            if (overlay.makeWay(plan.fingers.map { it.from })) return GestureResult.REFUSED
             overlay.appTouches(true)
             try {
                 service.touch(plan, shown.display, stillRight)

@@ -126,7 +126,13 @@ Bốn thiết lập `AllowPremiumCurrencySpending`, `AllowPaidChest`, `AllowPaid
 
 ## Điều khiển trận
 
-Game không có auto battle, và app không có bản đồ. `HeroController` dẫn hero bằng phản hồi: nền còn trôi nghĩa là hero còn đi được, đứng yên quá lâu thì thử hướng khác. Trên máy chậm, giữa hai lần nhìn hero có thể đi xa quá tầm đo; khi gần như cả khung hình đã là cảnh khác thì vẫn tính là đang đi. `TroopController` và `SpellController` chỉ chọn ô đang sáng và giãn dần nhịp nhấn khi ô không phản ứng. Mỗi nhịp là một cử chỉ: một ngón giữ hướng đi của hero, thêm nhiều nhất một ngón nhấn ô quân hoặc ô phép, ưu tiên phép.
+Game không có auto battle, và app không có bản đồ. Điều app biết, đọc từ mã của game, là camera luôn giữ hero ở giữa màn hình và xoay sao cho đường tới cổng thành chạy chếch lên bên phải. Chi tiết nằm ở mục "Trận đấu" của [GAME_COMPATIBILITY.md](GAME_COMPATIBILITY.md).
+
+- **Một hướng chính.** `HeroController` giữ hướng 40° và để tường hai bên đường nắn hero ở các khúc cua.
+- **Nền trôi là phản hồi.** `CameraMotionEstimator` đo mặt đất dịch bao xa giữa hai lần nhìn. Trên máy chậm hero có thể đi xa quá tầm đo; khi gần như cả khung hình đã là cảnh khác thì vẫn tính là đang đi.
+- **Hướng chính phải tự chứng tỏ.** Đầu trận mà hero không rời được chỗ xuất phát thì app thử ngay các hướng khác, và hướng nào thật sự dẫn hero đi được sẽ thay cho hướng chính. Đã chứng tỏ rồi thì app kiên nhẫn hơn, vì hero đứng lại thường là đang phá vật chắn.
+- **Quân và phép.** `TroopController` và `SpellController` chỉ chọn ô đang sáng và giãn dần nhịp nhấn khi ô không phản ứng. Phép được giữ lại cho lúc đang đánh: máu hero tụt, hoặc hero bị chặn lại.
+- **Mỗi nhịp là một cử chỉ.** Một ngón đặt xuống cạnh hero, kéo ra xa rồi giữ ở đó; thêm nhiều nhất một ngón nhấn ô phép hoặc ô quân, ưu tiên phép. Cú kéo đúng cho cả hai kiểu điều khiển của game: "Cổ điển" đi về phía ngón tay, "Cần" đi theo hướng kéo. Máy nhìn càng chậm thì ngón tay giữ càng lâu, để hero không đứng chờ giữa hai nhịp.
 
 ## Ghi màn hình và cử chỉ
 
@@ -172,8 +178,11 @@ Các package `app`, `core`, `automation`, `vision`, `ocr`, `battle`, `reward`, `
 | Tầng | Chạy ở đâu | Kiểm tra gì |
 |---|---|---|
 | Unit test `:core:test`, `:vision:test` | JVM | Từng luật, từng bộ đọc |
+| Unit test `:simulator:testDebugUnitTest` | JVM | Camera, đường, tường của trình mô phỏng khớp số đọc từ game; `HeroController` thật đi hết 40 con đường khác nhau |
 | Integration test `integrationTest` | JVM | Engine thật với game mô phỏng trong bộ nhớ; nhận diện trên khung hình ghép |
 | Test thiết bị `app/src/androidTest` | Emulator | APK thật với ghi màn hình, cử chỉ, ML Kit thật, và app `:simulator` thay cho game |
 | Chạy với game thật | Emulator hoặc máy của bạn | [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md) |
+
+Trình mô phỏng vẽ trận đấu qua cùng camera, cùng kích thước đường, tốc độ hero và thời gian trận như số đọc từ mã của game. Mọi hình vẽ là của dự án. Nó giúp bắt lỗi của app, không chứng minh được app đúng với game thật.
 
 Bản phát hành không chứa công tắc nào để đổi sang trình mô phỏng. APK test thay lớp `Application` khi chạy, nên code phát hành giữ nguyên.

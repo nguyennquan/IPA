@@ -78,7 +78,9 @@ data class SlotState(val index: Int, val bounds: RectPx, val ready: Boolean, val
  * [tooFar]: khung hình đã là một nơi khác hẳn, tức là hero đi xa quá tầm đo giữa hai lần nhìn.
  */
 data class CameraMotion(val dx: Float, val dy: Float, val confidence: Float, val tooFar: Boolean = false) {
-    val isMoving: Boolean get() = tooFar || confidence >= 0.3f && hypot(dx, dy) >= 2f
+    /** Nhìn rõ nền nên biết chắc nó trôi hay đứng yên. */
+    val isClear: Boolean get() = tooFar || confidence >= 0.3f
+    val isMoving: Boolean get() = tooFar || isClear && hypot(dx, dy) >= 2f
 
     override fun toString() = if (tooFar) "nền trôi xa quá tầm đo" else "nền trôi ${hypot(dx, dy).toInt()} px, tin ${(confidence * 100).toInt()}%"
 }

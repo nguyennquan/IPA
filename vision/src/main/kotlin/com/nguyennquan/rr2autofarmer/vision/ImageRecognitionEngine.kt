@@ -125,13 +125,11 @@ class ImageRecognitionEngine(
         return if (tokens.size > 1) NumberReading(null, 0f, tokens.joinToString(" / ") { it.text }) else numbers.read(scene, area, strict = true)
     }
 
-    /** Rương trong Phòng Vận may chỉ miễn phí khi trên nó không có giá nào. */
     private suspend fun chests(scene: Scene, templates: List<Pair<CalibrationRegion, IconMatch>>): List<DetectedElement> {
         val drawn = calibration?.pixels(CalibrationRegion.CHEST, scene.frame.size).orEmpty()
         val matched = templates.filter { it.first == CalibrationRegion.CHEST }.map { it.second.bounds }.filter { m -> drawn.none { it.intersects(m) } }
         return (drawn + matched).filterNot { scene.frame.covers(it) }.map { area ->
-            val cost = prices.within(scene, area).cost
-            DetectedElement(UiElement.CHEST, area, CHEST_CONFIDENCE, if (cost == Cost.None) Cost.Free else cost, look = appearance(scene.frame, area))
+            DetectedElement(UiElement.CHEST, area, CHEST_CONFIDENCE, prices.onChest(scene, area), look = appearance(scene.frame, area))
         }
     }
 

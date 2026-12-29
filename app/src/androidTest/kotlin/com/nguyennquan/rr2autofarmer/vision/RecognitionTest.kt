@@ -54,7 +54,7 @@ class RecognitionTest {
     @After fun restore() = Phone.restoreDisplay()
 
     @Test fun knowsEveryScreenAtEverySize() {
-        val screens = Score("Màn hình"); val balances = Score("Số dư ở lâu đài"); val slots = Score("Số ô quân và ô phép"); val times = ArrayList<String>(); val byScene = LinkedHashMap<Scene, ArrayList<Long>>()
+        val screens = Score("Màn hình"); val balances = Score("Số dư ở lâu đài"); val slots = Score("Số ô quân và ô phép"); val chests = Score("Số rương miễn phí"); val times = ArrayList<String>(); val byScene = LinkedHashMap<Scene, ArrayList<Long>>()
         val raw = ArrayList<String>()
         for ((long, short) in SIZES) {
             lookAt(long, short)
@@ -72,6 +72,7 @@ class RecognitionTest {
                     // UNKNOWN nghĩa là bộ nhận diện không nhận bừa: với màn hình lạ đó là câu trả lời đúng.
                     val kind = seen.screen.takeUnless { it == ScreenKind.UNKNOWN && scene.expected != ScreenKind.UNKNOWN }
                     screens.add(scene.expected, kind, kind == ScreenKind.UNKNOWN || seen.screenConfidence >= sure, where)
+                    if (scene == Scene.CHAMBER) chests.add(CHESTS, seen.elements.count { it.element == UiElement.CHEST && it.cost == Cost.Free }, true, where)
                     if (scene == Scene.BATTLE) slots.add(SLOTS, seen.battle?.let { it.troops.size + it.spells.size }, true, where)
                     if (scene == Scene.CASTLE) for ((field, value) in BALANCES) seen.numbers[field].let { balances.add(value, it?.value, (it?.confidence ?: 0f) >= sure, "$where $field") }
                 }
@@ -81,10 +82,10 @@ class RecognitionTest {
         }
         times += byScene.map { (scene, took) -> "$scene: ${took.summary()}" }
         Evidence.write("chu-tren-man-hinh.txt", raw.joinToString("\n"))
-        Evidence.write("nhan-dien-man-hinh.txt", listOf(screens, balances, slots).joinToString("\n") + "\nThời gian một lượt:\n" + times.joinToString("\n"))
+        Evidence.write("nhan-dien-man-hinh.txt", listOf(screens, balances, slots, chests).joinToString("\n") + "\nThời gian một lượt:\n" + times.joinToString("\n"))
         assertEquals("$screens", 0, screens.wrong); assertEquals("$balances", 0, balances.wrong)
         assertTrue("$screens", screens.percent >= 95); assertTrue("$balances", balances.percent >= 95)
-        assertTrue("$slots", slots.percent >= 95)
+        assertTrue("$slots", slots.percent >= 95); assertTrue("$chests", chests.percent >= 95)
     }
 
     @Test fun neverMisreadsAnOpponent() {
@@ -116,9 +117,8 @@ class RecognitionTest {
         rig.run(FarmCommand.CLOSE)
         awaitTrue("phiên trước kết thúc", 20) { rig.app.capture.geometry.value == null }
         Phone.resize(long, short)
-        // Hệ thống đóng hộp thoại xin ghi màn hình nếu nó mở ra trong lúc các cửa sổ còn đang đổi cỡ.
-        awaitTrue("cửa sổ trò chơi phủ kín $long x $short", 20) { Phone.frontWindow()?.let { it.width() == long && it.height() == short } == true }
-        Phone.settle()
+        awaitTrue("cửa sổ trò chơi phủ kín $long x $short", 20) { Phone.frontCovers(long, short) }
+        rig.markChests()
         rig.start(FarmCommand.PROBE)
     }
 
@@ -154,6 +154,7 @@ class RecognitionTest {
 
         /** Trình mô phỏng luôn vẽ ba ô quân và ba ô phép. */
         const val SLOTS = 6
+        const val CHESTS = 6
         const val SETTLE_MS = 600L
         val SIZES = listOf(1280 to 720, 1600 to 900, 1920 to 1080, 2340 to 1080, 2400 to 1080, 2560 to 1440)
         val CUPS = listOf(0, 7, 77, 120, 430, 499, 500, 501, 980, 1250, 2875, 3961, 10450)

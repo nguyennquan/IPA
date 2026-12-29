@@ -6,7 +6,7 @@ App tự tìm nút và con số bằng hình ảnh lấy từ bản game bạn �
 |---|---|
 | Thanh máu hero | App không biết hero yếu, nên phép hồi máu chỉ dùng như phép thường |
 | Đồng hồ trận | Game treo giữa trận thì app chỉ biết sau khi hết thời gian tối đa của một trận. Khoanh rồi thì app nhận ra sau 20 giây |
-| Vị trí hero | App giả định hero đứng gần giữa màn hình và dẫn đường từ điểm đó |
+| Vị trí hero | App lấy chính giữa màn hình, nơi camera của game luôn giữ hero. Chỉ cần khoanh nếu bạn thấy hero đứng lệch |
 | Rương trong Phòng Vận may | App không tìm ra rương. Sau 10 giây app tạm dừng và nhắc bạn khoanh, chứ không chạm mò |
 
 ## Chụp ảnh màn hình game

@@ -13,7 +13,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SUITES = {"test": "Unit test", "integrationTest": "Integration test"}
+SUITES = {"test": "Unit test", "testDebugUnitTest": "Unit test", "integrationTest": "Integration test"}
 MAX_PER_KIND = 8
 
 

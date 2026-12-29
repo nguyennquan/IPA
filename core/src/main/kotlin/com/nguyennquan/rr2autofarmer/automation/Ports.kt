@@ -22,12 +22,13 @@ interface ScreenObserver {
     fun clearView(): Boolean
 }
 
-data class HeroMove(val to: PointPx, val durationMs: Long)
+/** Kéo ngón tay từ [from] tới [to] rồi giữ yên; tính từ lúc đặt xuống thì ngón tay ở trên màn hình [durationMs]. */
+data class HeroMove(val from: PointPx, val to: PointPx, val durationMs: Long)
 
 sealed interface Gesture {
     data class Tap(val at: PointPx) : Gesture
 
-    /** Giữ một ngón để hero đi, đồng thời ngón khác chạm một ô quân hoặc ô phép, như người chơi dùng hai ngón cái. */
+    /** Kéo rồi giữ một ngón để hero đi, đồng thời ngón khác chạm một ô quân hoặc ô phép, như người chơi dùng hai ngón cái. */
     data class Combat(val move: HeroMove, val slot: PointPx?) : Gesture
 }
 

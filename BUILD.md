@@ -101,7 +101,7 @@ Các lệnh dưới dùng Bash. Trên Windows thay `./gradlew` bằng `.\gradlew
 Test trên JVM, không cần điện thoại hay emulator:
 
 ```bash
-./gradlew :core:test :vision:test :core:integrationTest :vision:integrationTest
+./gradlew :core:test :vision:test :simulator:testDebugUnitTest :core:integrationTest :vision:integrationTest
 ```
 
 Vài test cần biểu tượng và font lấy từ game nên bị bỏ qua khi không có. Để chạy cả các test đó, giải nén APK chính của game trên máy bạn rồi đặt `RR2_ASSETS_DIR` trỏ vào thư mục `assets` bên trong. Đừng đưa thư mục này vào repo.

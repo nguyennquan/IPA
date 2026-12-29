@@ -4,7 +4,6 @@ import com.nguyennquan.rr2autofarmer.automation.FarmSession
 import com.nguyennquan.rr2autofarmer.automation.GameState
 import com.nguyennquan.rr2autofarmer.automation.Gesture
 import com.nguyennquan.rr2autofarmer.automation.HaltCause
-import com.nguyennquan.rr2autofarmer.automation.HeroMove
 import com.nguyennquan.rr2autofarmer.automation.ObservationRequest
 import com.nguyennquan.rr2autofarmer.automation.StateHandler
 import com.nguyennquan.rr2autofarmer.automation.Step
@@ -75,8 +74,6 @@ internal object BattleHandler : StateHandler {
 
 /** Các bước con không chụp lại màn hình, dùng khung hình của nhịp hiện tại. */
 internal object BattleActionHandler : StateHandler {
-    private const val MOVE_MS = 550L
-
     override fun request(session: FarmSession, state: GameState): ObservationRequest? = null
 
     override fun handle(session: FarmSession, state: GameState): Step {
@@ -96,14 +93,19 @@ internal object BattleActionHandler : StateHandler {
             return Step.Tap(retreat, next = GameState.IN_BATTLE)
         }
         val health = observation.battle?.heroHealth
-        val low = health != null && health * 100 < session.settings.healBelowPercent
-        return Step.Go(GameState.USE_SPELL, if (low) "máu hero thấp ${(health!! * 100).toInt()}%" else "máu hero ổn")
+        val seen = when {
+            health == null -> "không thấy thanh máu hero"
+            health * 100 < session.settings.healBelowPercent -> "máu hero thấp ${(health * 100).toInt()}%"
+            else -> "máu hero ổn"
+        }
+        return Step.Go(GameState.USE_SPELL, seen)
     }
 
     private fun chooseSpell(session: FarmSession, observation: ScreenObservation): Step {
         val now = session.now()
         val hud = observation.battle ?: return Step.Go(GameState.SUMMON_TROOPS, "chưa thấy HUD")
-        session.spells.choose(hud, session.monitor.isFighting(now), now)?.let { slot -> session.fightSlot = slot to { at -> session.spells.onTapped(slot.index, at) } }
+        val fighting = session.monitor.isFighting(now) || session.hero?.isHeldUp(now) == true
+        session.spells.choose(hud, fighting, now)?.let { slot -> session.fightSlot = slot to { at -> session.spells.onTapped(slot.index, at) } }
         return Step.Go(GameState.SUMMON_TROOPS, "đã xét phép")
     }
 
@@ -120,12 +122,16 @@ internal object BattleActionHandler : StateHandler {
         if (observation.screen != ScreenKind.BATTLE || hud == null) return Step.Go(GameState.IN_BATTLE, "không còn trong trận")
         val now = session.now()
         val wasStuck = hero.isStuck
-        val target = hero.target(hud, now, session.monitor.isFighting(now))
-        if (hero.isStuck && !wasStuck) session.info("Hero đứng yên, thử hướng khác")
+        val wasLost = hero.isLost
+        val oldWay = hero.main
+        val move = hero.move(hud, now, session.monitor.isFighting(now), lookMs = now - observation.timeMs)
+        if (hero.isStuck && !wasStuck) session.info("Hero đứng yên, thử đi vòng")
+        if (hero.main != oldWay) session.info("Hướng ${oldWay.toInt()} độ không dẫn hero đi được, chuyển sang hướng ${hero.main.toInt()} độ")
+        if (hero.isLost && !wasLost) session.info("Hero không đi theo hướng nào cả. Nếu trận nào cũng vậy, hãy khoanh lại vùng Vị trí hero ở mục Căn chỉnh")
         val slot = session.fightSlot
         session.fightSlot = null
         val drift = hud.motion?.let { ", $it" }.orEmpty()
         val summary = "đi hướng ${hero.headingDegrees.toInt()}°$drift" + if (slot == null) "" else ", chạm một ô quân/phép"
-        return Step.Fight(Gesture.Combat(HeroMove(target, MOVE_MS), slot?.first?.bounds?.center), summary) { slot?.second?.invoke(session.now()) }
+        return Step.Fight(Gesture.Combat(move, slot?.first?.bounds?.center), summary) { slot?.second?.invoke(session.now()) }
     }
 }

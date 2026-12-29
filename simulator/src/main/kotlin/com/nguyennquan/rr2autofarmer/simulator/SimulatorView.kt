@@ -18,6 +18,10 @@ import android.view.MotionEvent
 import android.view.View
 import java.util.Locale
 import java.util.Random
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
 
 /** Vẽ [World] và chuyển mỗi lần chạm thành thao tác. Mọi hình ở đây đều tự vẽ, không lấy gì từ game thật. */
 class SimulatorView(context: Context, private val world: World) : View(context) {
@@ -25,8 +29,9 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     private val icons = HashMap<Int, Drawable>()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
-    private val ground = Paint().apply { shader = BitmapShader(gravel(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
-    private val groundShift = Matrix()
+    private val ground = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = BitmapShader(gravel(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT) }
+    private val groundView = Matrix()
+    private val lens = Matrix()
     private val dimmed = Paint().apply { colorFilter = LightingColorFilter(Color.rgb(0xA0, 0xA0, 0xA0), 0) }
 
     /** Một ngón tay đang đặt trên thứ nhấn được; [act] chỉ chạy khi nó nhấc lên ngay tại đó. */
@@ -73,11 +78,7 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         val id = event.getPointerId(index)
         val x = event.getX(index) / layout.pixelsPerUnit; val y = event.getY(index) / layout.pixelsPerUnit
         world.journal.touches++
-        if (world.scene == Scene.TOUCHPAD) {
-            val at = IntArray(2).also(::getLocationOnScreen)
-            world.journal.points += event.getX(index) + at[0] to event.getY(index) + at[1]
-            return
-        }
+        if (world.scene == Scene.TOUCHPAD) { world.journal.points += onScreen(event, index); return }
         val hold = under(x, y)
         when {
             hold != null -> holds[id] = hold
@@ -104,10 +105,16 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     private fun steer(event: MotionEvent) {
         val index = event.findPointerIndex(steering)
         if (steering < 0 || index < 0) return
-        world.steer(World.headingTo(event.getX(index) / layout.pixelsPerUnit - layout.centerX, event.getY(index) / layout.pixelsPerUnit - layout.height * 0.46f))
+        world.steer(event.getX(index) / layout.pixelsPerUnit - layout.centerX, layout.centerY - event.getY(index) / layout.pixelsPerUnit)
+    }
+
+    private fun onScreen(event: MotionEvent, index: Int): Pair<Float, Float> {
+        val corner = IntArray(2).also(::getLocationOnScreen)
+        return event.getX(index) + corner[0] to event.getY(index) + corner[1]
     }
 
     private fun up(event: MotionEvent, index: Int) {
+        if (world.scene == Scene.TOUCHPAD) world.journal.lifts += onScreen(event, index)
         val id = event.getPointerId(index)
         if (id == steering) release()
         follow(event)
@@ -118,7 +125,7 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
 
     private fun release() {
         steering = -1
-        world.steer(null)
+        world.release()
     }
 
     // --- vẽ ---
@@ -213,15 +220,52 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
     }
 
     private fun Canvas.battle() {
-        groundShift.setTranslate(-world.heroX, world.heroY)
-        ground.shader.setLocalMatrix(groundShift)
-        drawRect(0f, 0f, layout.width, layout.height, ground)
-        val x = layout.centerX; val y = layout.height * 0.46f
-        circle(x, y + 26, 30f, Color.rgb(60, 48, 40)); circle(x, y, 26f, Color.rgb(196, 60, 58)); circle(x, y - 30, 16f, Color.rgb(238, 200, 160))
-        bar(RectF(x - 50, y - 74, x + 50, y - 60), world.health, Color.rgb(92, 220, 96))
-        bar(RectF(layout.centerX - 160, 26f, layout.centerX + 160, 44f), world.travelled / world.scenario.roadLength, Color.rgb(240, 196, 70))
+        val march = world.march
+        save()
+        translate(layout.centerX, layout.centerY)
+        field(march)
+        circle(0f, 0f, 30f, Color.rgb(60, 48, 40)); circle(0f, -26f, 26f, Color.rgb(196, 60, 58)); circle(0f, -56f, 16f, Color.rgb(238, 200, 160))
+        bar(RectF(-50f, -100f, 50f, -86f), world.health, Color.rgb(92, 220, 96))
+        restore()
+        bar(RectF(layout.centerX - 160, 26f, layout.centerX + 160, 44f), march.along / march.length, Color.rgb(240, 196, 70))
         for (i in world.troops.indices) slot(layout.troopSlot(i), R.drawable.frame_troop, R.drawable.icon_troop, world.troops[i])
         for (i in world.spells.indices) slot(layout.spellSlot(i), R.drawable.frame_spell, if (i == World.HEAL_SLOT) R.drawable.spell_heal else R.drawable.spell_fire, world.spells[i])
+    }
+
+    /** Con đường, tường hai bên và những thứ chắn đường, nhìn qua camera của game. Gốc tọa độ là chân hero, ở giữa màn hình. */
+    private fun Canvas.field(march: March) {
+        val hero = march.hero
+        groundView.setScale(1 / PER_UNIT, 1 / PER_UNIT)
+        groundView.postTranslate(-(hero.x % (GRAVEL / PER_UNIT)), -(hero.y % (GRAVEL / PER_UNIT)))
+        groundView.postConcat(lens.apply { setValues(march.camera.matrix()) })
+        ground.shader.setLocalMatrix(groundView)
+        drawRect(-layout.centerX, -layout.centerY, layout.centerX, layout.centerY, ground)
+
+        /** Điểm cách giữa đường [aside] đơn vị về bên trái, ở quãng [along] và độ cao [height]. */
+        fun spot(along: Float, aside: Float, height: Float = 0f): Shown {
+            val middle = march.road.at(along); val direction = march.road.directionAt(along)
+            return march.camera.project(middle.x - aside * sin(direction) - hero.x, middle.y + aside * cos(direction) - hero.y, height)
+        }
+        fun outline(color: Int, points: List<Shown>) = shape(color) {
+            points.forEachIndexed { i, p -> if (i == 0) moveTo(p.right, -p.up) else lineTo(p.right, -p.up) }
+        }
+        fun strip(from: Float, to: Float, left: Float, right: Float, color: Int) {
+            val steps = (0..ceil((to - from) / CURVE_STEP).toInt()).map { minOf(from + it * CURVE_STEP, to) }
+            outline(color, steps.map { spot(it, left) } + steps.asReversed().map { spot(it, right) })
+        }
+        fun barrier(along: Float, height: Float, color: Int) {
+            outline(color, listOf(spot(along, HALF_ROAD), spot(along, -HALF_ROAD), spot(along, -HALF_ROAD, height), spot(along, HALF_ROAD, height)))
+            outline(LIGHT_STONE, listOf(spot(along, HALF_ROAD, height), spot(along, -HALF_ROAD, height), spot(along + 0.5f, -HALF_ROAD, height), spot(along + 0.5f, HALF_ROAD, height)))
+        }
+
+        val from = floor(march.along - BEHIND); val to = minOf(march.along + AHEAD, march.length)
+        strip(from, to, HALF_ROAD, -HALF_ROAD, Color.argb(120, 214, 172, 108))
+        for (block in 0 until ceil(to - from).toInt()) for (side in listOf(HALF_ROAD, -HALF_ROAD)) {
+            val at = from + block
+            strip(at, minOf(at + 1, to), side, side * 1.25f, if (at.toInt() % 2 == 0) LIGHT_STONE else DARK_STONE)
+        }
+        if (march.length < march.along + AHEAD) barrier(march.length, 3f, DARK_STONE)
+        for (i in march.obstacles.asReversed()) if (march.obstacleAt(i) < march.along + AHEAD) barrier(march.obstacleAt(i), 1.3f, Color.rgb(134, 86, 46))
     }
 
     private fun Canvas.slot(at: RectF, frame: Int, picture: Int, slot: Slot) {
@@ -341,14 +385,14 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
 
     private fun gravel(): Bitmap {
         val random = Random(5)
-        val bitmap = Bitmap.createBitmap(700, 700, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(GRAVEL, GRAVEL, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         canvas.drawColor(Color.rgb(112, 128, 74))
         repeat(420) {
             val shade = random.nextInt(70)
             paint.color = Color.rgb(80 + shade, 90 + shade, 50 + shade / 2)
-            canvas.drawCircle(random.nextInt(700).toFloat(), random.nextInt(700).toFloat(), 8f + random.nextInt(26), paint)
+            canvas.drawCircle(random.nextInt(GRAVEL).toFloat(), random.nextInt(GRAVEL).toFloat(), 8f + random.nextInt(26), paint)
         }
         return bitmap
     }
@@ -357,6 +401,18 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         /** Chữ in hoa và chữ số trong font của game cao bằng 0,84 cỡ chữ; trong font đậm của Android là 0,711. */
         const val CAPITAL = 0.84f
         const val SAME_HEIGHT = CAPITAL / 0.711f
+
+        /** Hoa văn mặt đất: cạnh của ảnh, và bao nhiêu pixel của nó cho một đơn vị của game. */
+        const val GRAVEL = 700
+        const val PER_UNIT = 72f
+
+        /** Nửa bề rộng con đường, và con đường được vẽ từ đâu tới đâu so với hero. */
+        const val HALF_ROAD = 1.5f
+        const val BEHIND = 7f
+        const val AHEAD = 16f
+        const val CURVE_STEP = 0.5f
+        val LIGHT_STONE = Color.rgb(166, 162, 172)
+        val DARK_STONE = Color.rgb(112, 108, 124)
 
         const val FADE_MS = 133L
         const val HALF_DARK = 127.5f

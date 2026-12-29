@@ -205,6 +205,26 @@ class ImageRecognitionEngineIntegrationTest {
         assertEquals(1, costs.count { it is Cost.Gems }); assertEquals(2, costs.count { it == Cost.Free })
     }
 
+    @Test fun `a round golden lock is part of the chest and not a price`() {
+        lines = listOf(line("Chamber of Fortune", 500, 40))
+        val m = scene()
+        val gold = Scalar(222.0, 178.0, 78.0)
+        for ((i, left) in listOf(200.0, 560.0, 920.0).withIndex()) {
+            Imgproc.rectangle(m, Point(left, 300.0), Point(left + 160, 460.0), Scalar(150.0, 92.0, 44.0), -1)
+            Imgproc.rectangle(m, Point(left, 360.0), Point(left + 160, 380.0), gold, -1)
+            Imgproc.circle(m, Point(left + 80, 382.0), 10 + 4 * i, Scalar(250.0, 226.0, 140.0), -1, Imgproc.LINE_AA)
+        }
+        // Tệ nhất có thể: ổ khóa giống hệt đồng vàng của game.
+        Pictures.paste(m, DrawnArt.picture(IconId.GOLD), 1_000, 400, 0.5)
+        assertEquals(List(3) { Cost.Free }, engine(calibrated).see(m, GameState.OPEN_CHEST).elements.filter { it.element == UiElement.CHEST }.map { it.cost })
+    }
+
+    @Test fun `a gem on a chest keeps it closed even when no number can be read`() {
+        lines = listOf(line("Chamber of Fortune", 500, 40))
+        val m = scene().also { Pictures.paste(it, DrawnArt.picture(IconId.GEM), 600, 420, 0.5) }
+        assertEquals(listOf(Cost.Free, Cost.Unknown, Cost.Free), engine(calibrated).see(m, GameState.OPEN_CHEST).elements.filter { it.element == UiElement.CHEST }.map { it.cost })
+    }
+
     @Test fun `a chest changes its look when it opens and not because of image noise`() {
         fun chests(shade: Double) = scene().also { Imgproc.rectangle(it, Point(200.0, 300.0), Point(360.0, 460.0), Scalar(shade, shade * 0.6, shade * 0.3), -1) }
         lines = listOf(line("Chamber of Fortune", 500, 40))

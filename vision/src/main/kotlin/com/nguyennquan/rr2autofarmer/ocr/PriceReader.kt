@@ -29,7 +29,20 @@ internal class PriceReader(private val finder: IconFinder, private val numbers: 
         return within(scene, zone(label.right.toFloat(), -SAME_ROW, label.right + SAME_ROW_WIDTH * unit, SAME_ROW))
     }
 
-    suspend fun within(scene: Scene, area: RectPx): Price {
+    /**
+     * Giá ghi trên một rương. Hoa văn của rương có thể giống một icon tiền, nhưng game luôn viết con số cạnh icon giá, nên icon
+     * không kèm chữ số nào thì không phải là giá. Riêng icon đá quý vẫn là chưa rõ, vì nhầm ở đây có thể tốn đá quý.
+     */
+    suspend fun onChest(scene: Scene, area: RectPx): Cost {
+        val zone = area.clampTo(scene.frame.size)
+        return when {
+            numbers.anyDigit(scene, zone) -> within(scene, zone).cost
+            finder.currencyIn(scene.frame, zone, MoneyPlace.PRICE, listOf(IconId.GEM)) != null -> Cost.Unknown
+            else -> Cost.Free
+        }
+    }
+
+    private suspend fun within(scene: Scene, area: RectPx): Price {
         val zone = area.clampTo(scene.frame.size)
         val (icon, match) = finder.currencyIn(scene.frame, zone, MoneyPlace.PRICE)
             ?: return Price(if (numbers.anyDigit(scene, zone)) Cost.Unknown else Cost.None)

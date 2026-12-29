@@ -33,7 +33,7 @@ class InterruptionTest {
 
     /** Trận không bao giờ tự kết thúc, để có thời gian can thiệp. */
     private fun startLongBattle() {
-        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(100)); putFloat("roadLength", 1e9f); putLong("battleMs", 3_600_000); putFloat("damagePerSecond", 0f) }
+        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(100)); putInt("tiles", Int.MAX_VALUE); putLong("battleMs", 3_600_000); putFloat("damagePerSecond", 0f) }
         rig.start()
         rig.awaitScene(Scene.BATTLE)
         val before = Simulator.journal.touches
@@ -173,8 +173,9 @@ class InterruptionTest {
         Phone.shell("dumpsys battery set level 10")
         // Có máy ảo không gắn pin, mức pin ở đó là 0. Phải đặt mức pin trước, nếu không Android thấy pin cạn và tự tắt máy.
         Phone.shell("dumpsys battery set present 1")
-        awaitTrue("dừng khi pin yếu", 30) { rig.ui.engine.state == GameState.STOPPED }
-        assertEquals("${rig.ui.engine.message}", HaltCause.LOW_BATTERY, rig.ui.engine.cause)
+        awaitTrue("phiên ngừng", 30) { rig.ui.engine.state in GameState.RESTING }
+        assertEquals("${rig.ui.engine.message}\n${Phone.whyDark()}", HaltCause.LOW_BATTERY, rig.ui.engine.cause)
+        assertEquals(GameState.STOPPED, rig.ui.engine.state)
         assertEquals(0, rig.touchesDuring(5))
     }
 

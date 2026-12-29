@@ -17,8 +17,11 @@ sealed interface ChestChoice {
     /** Vừa nhấn, đang chờ game phản hồi. */
     data object Wait : ChestChoice
 
-    /** Hết rương miễn phí. */
+    /** Hết rương miễn phí, chờ game đưa ra nút rời phòng. */
     data object Done : ChestChoice
+
+    /** Hết rương miễn phí đã lâu mà game vẫn ở phòng rương. */
+    data object Stuck : ChestChoice
 
     /** Đang ở phòng rương mà không nhận ra rương nào, nên không biết là hết rương hay không nhìn thấy. */
     data object NotFound : ChestChoice
@@ -30,10 +33,16 @@ sealed interface ChestChoice {
 /**
  * Chọn rương trong một lần vào Phòng Vận may. Chỉ mở rương miễn phí, mỗi rương một lần.
  *
- * Rương được coi là đã mở khi game hiện vật phẩm hoặc bẫy, hoặc khi chính nó đổi hình sau cú chạm.
+ * Một rương chỉ được mở sau khi trông miễn phí ở [SURE_LOOKS] lần nhìn liên tiếp. Rương được coi là đã mở khi game hiện vật
+ * phẩm hoặc bẫy, hoặc khi chính nó đổi hình sau cú chạm.
  */
 class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
-    private class Known(val center: PointPx, val reachX: Float, val reachY: Float, val closedLook: Look?, var taps: Int = 0, var opened: Boolean = false)
+    private class Known(val center: PointPx, val reachX: Float, val reachY: Float) {
+        var closedLook: Look? = null
+        var freeLooks = 0
+        var taps = 0
+        var opened = false
+    }
 
     private val random = Random(seed)
     private val known = ArrayList<Known>()
@@ -41,6 +50,10 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
     private var pendingSince = 0L
     private var changedSince: Long? = null
     private var emptySince: Long? = null
+    private var unclearSince: Long? = null
+
+    /** Từ lúc này chưa có thêm rương nào để mở. */
+    private var idleSince: Long? = null
 
     val openedCount: Int get() = known.count { it.opened }
 
@@ -48,36 +61,56 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
         known.clear()
         pending = null
         emptySince = null
+        unclearSince = null
+        idleSince = null
     }
 
     fun next(observation: ScreenObservation, now: Long): ChestChoice {
-        if (observation.number(NumberField.FREE_OPENS)?.value == 0) return ChestChoice.Done
-        pending?.let { chest ->
-            if (hasChanged(chest, observation)) {
-                val since = changedSince ?: now.also { changedSince = it }
-                if (now - since < REVEAL_MS) return ChestChoice.Wait
-                onOpened()
-            } else {
-                if (now - pendingSince < RESPONSE_MS) return ChestChoice.Wait
-                pending = null
-            }
-        }
+        val choice = choose(observation, now)
+        val since = (idleSince ?: now).takeIf { choice == ChestChoice.Wait || choice == ChestChoice.Done }
+        idleSince = since
+        return if (since != null && now - since >= LEAVE_MS) ChestChoice.Stuck else choice
+    }
+
+    private fun choose(observation: ScreenObservation, now: Long): ChestChoice {
         val chests = observation.elements.filter { it.element == UiElement.CHEST }
-        if (chests.isEmpty() && known.isEmpty()) {
+        for (chest in chests) entryOf(chest).let { it.freeLooks = if (chest.isFree) it.freeLooks + 1 else 0 }
+        if (observation.number(NumberField.FREE_OPENS)?.value == 0) return ChestChoice.Done
+        if (waitsForGame(observation, now)) return ChestChoice.Wait
+        if (known.isEmpty()) {
             val since = emptySince ?: now.also { emptySince = it }
             return if (now - since < APPEAR_MS) ChestChoice.Wait else ChestChoice.NotFound
         }
-        val closed = chests.filter { chest -> recall(chest).let { it == null || !it.opened && it.taps < MAX_TAPS } }
-        val free = closed.filter { it.cost == Cost.None || it.cost == Cost.Free }
+        val closed = chests.filter { chest -> entryOf(chest).let { !it.opened && it.taps < MAX_TAPS } }
+        val free = closed.filter { it.isFree }
+        val sure = free.filter { entryOf(it).freeLooks >= SURE_LOOKS }
+        val unclear = (unclearSince ?: now).takeIf { free.isEmpty() && closed.any { it.cost == Cost.Unknown } }
+        unclearSince = unclear
         return when {
-            free.isNotEmpty() -> ChestChoice.Open(pick(free, observation.size.width / 2f))
-            closed.any { it.cost == Cost.Unknown } -> ChestChoice.UnknownCost
+            sure.isNotEmpty() -> ChestChoice.Open(pick(sure, observation.size.width / 2f))
+            free.isNotEmpty() -> ChestChoice.Wait
+            unclear != null -> if (now - unclear < UNCLEAR_MS) ChestChoice.Wait else ChestChoice.UnknownCost
             else -> ChestChoice.Done
         }
     }
 
+    /** Vừa chạm một rương và game chưa phản hồi xong. */
+    private fun waitsForGame(observation: ScreenObservation, now: Long): Boolean {
+        val chest = pending ?: return false
+        if (!hasChanged(chest, observation)) {
+            if (now - pendingSince < RESPONSE_MS) return true
+            pending = null
+            return false
+        }
+        val since = changedSince ?: now.also { changedSince = it }
+        if (now - since < REVEAL_MS) return true
+        onOpened()
+        return false
+    }
+
     fun onTapped(chest: DetectedElement, now: Long) {
-        val entry = recall(chest) ?: Known(chest.center, chest.bounds.width / 2f, chest.bounds.height / 2f, chest.look).also { known += it }
+        val entry = entryOf(chest)
+        entry.closedLook = chest.look
         entry.taps++
         pending = entry
         pendingSince = now
@@ -88,16 +121,20 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
     fun onOpened() {
         pending?.opened = true
         pending = null
+        idleSince = null
     }
 
     private fun hasChanged(chest: Known, observation: ScreenObservation): Boolean {
         val before = chest.closedLook ?: return false
-        val after = observation.elements.firstOrNull { it.element == UiElement.CHEST && recall(it) === chest }?.look ?: return false
+        val after = observation.elements.firstOrNull { it.element == UiElement.CHEST && entryOf(it) === chest }?.look ?: return false
         return before.distanceTo(after) >= LOOK_CHANGED
     }
 
-    private fun recall(chest: DetectedElement): Known? =
+    private fun entryOf(chest: DetectedElement): Known =
         known.firstOrNull { abs(it.center.x - chest.center.x) < it.reachX && abs(it.center.y - chest.center.y) < it.reachY }
+            ?: Known(chest.center, chest.bounds.width / 2f, chest.bounds.height / 2f).also { known += it }
+
+    private val DetectedElement.isFree get() = cost == Cost.None || cost == Cost.Free
 
     private fun pick(chests: List<DetectedElement>, middle: Float): DetectedElement = when (order) {
         ChestOrder.LEFT_TO_RIGHT -> chests.minBy { it.center.x }
@@ -107,10 +144,17 @@ class ChestManager(private val order: ChestOrder, seed: Long = 1L) {
     }
 
     private companion object {
+        const val SURE_LOOKS = 2
+
+        /** Ánh lấp lánh có thể làm một khung hình không rõ giá; lâu hơn mức này thì không phải do nó. */
+        const val UNCLEAR_MS = 3_000L
         const val RESPONSE_MS = 6_000L
 
         /** Phòng rương có hoạt cảnh mở đầu nên rương có thể hiện ra muộn. */
         const val APPEAR_MS = 10_000L
+
+        /** Sau rương cuối, game còn hoạt cảnh rồi mới tự chuyển màn hình hoặc hiện nút rời phòng. */
+        const val LEAVE_MS = 20_000L
 
         /** Hộp thoại vật phẩm có thể hiện sau khi nắp rương bật ra, nên chờ chừng này rồi mới chạm rương kế tiếp. */
         const val REVEAL_MS = 1_500L

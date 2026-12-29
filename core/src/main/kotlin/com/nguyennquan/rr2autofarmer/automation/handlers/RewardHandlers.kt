@@ -88,7 +88,11 @@ internal object ChestHandler : StateHandler {
         ChestChoice.Wait -> Step.Wait()
         ChestChoice.NotFound -> Step.Halt(HaltCause.CHESTS_NOT_FOUND)
         ChestChoice.UnknownCost -> Step.Halt(HaltCause.UNSAFE_BUTTON, "Không rõ rương miễn phí hay trả phí")
-        ChestChoice.Done -> observation.firstOf(collectButtons)?.let { Step.Tap(it) } ?: Step.Wait()
+        ChestChoice.Done, ChestChoice.Stuck -> observation.firstOf(collectButtons)?.let { Step.Tap(it) } ?: when {
+            choice == ChestChoice.Done -> Step.Wait()
+            session.settings.dryRunMode -> Step.WouldHalt(HaltCause.CHAMBER_STUCK)
+            else -> Step.Halt(HaltCause.CHAMBER_STUCK)
+        }
     }
 }
 

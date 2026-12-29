@@ -120,10 +120,10 @@ Khi bạn tự chạm vào màn hình trong lúc app đang giữ tay, Android h�
 Mỗi phần bật tắt riêng trong **Cài đặt**.
 
 - **Tự tìm đối thủ**: tắt thì app chờ bạn mở màn hình đối thủ, rồi đọc chỉ số và quyết định.
-- **Tự đánh**: tắt thì bạn tự điều khiển trận, app chờ kết quả rồi làm tiếp. Bản 12.11.0 không có auto battle sẵn, nên app tự dẫn hero.
+- **Tự đánh**: tắt thì bạn tự điều khiển trận, app chờ kết quả rồi làm tiếp. Bản 12.11.0 không có auto battle sẵn, nên app tự dẫn hero. Theo mã của game, cách kéo của app đúng cho cả kiểu "Cổ điển" lẫn kiểu "Cần", nên bạn không phải đổi gì trong Tùy chọn của game.
 - **Tự gọi quân, Tự dùng phép**: chỉ nhấn ô đang sáng, theo thứ tự bạn xếp. App không bao giờ nhấn cuộn phép, vì cuộn phép tốn đá quý.
 - **Tự nhận thưởng**.
-- **Tự mở rương miễn phí**: mở theo thứ tự bạn chọn, không mở lại rương đã mở, dừng khi game đòi đá quý. Không phân biệt được miễn phí hay trả phí thì app tạm dừng và hỏi bạn.
+- **Tự mở rương miễn phí**: mở theo thứ tự bạn chọn, không mở lại rương đã mở, dừng khi game đòi đá quý. Không phân biệt được miễn phí hay trả phí thì app tạm dừng và ghi rõ lý do.
 - **Khi nhận vật phẩm**: giữ lại (mặc định) hoặc bán lấy vàng.
 
 ## Khi có trục trặc
@@ -160,7 +160,7 @@ App không khai báo quyền `INTERNET`, nên Android không cho nó gửi dữ 
 
 - Chưa có trận nào được kiểm chứng trên game thật.
 - Máu hero, đồng hồ trận và vị trí hero chỉ đọc được khi bạn khoanh vùng.
-- Hero đi theo phản hồi của nền trôi, không theo bản đồ. Đường phòng thủ rắc rối có thể làm hero kẹt.
+- Cách dẫn hero dựa trên camera, tốc độ và thời gian trận đọc từ mã của game. Trình mô phỏng dùng đúng các số đó nên không thay được một trận thật.
 
 ## Tài liệu
 

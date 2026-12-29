@@ -12,31 +12,33 @@ import org.junit.Test
 
 class GesturePlanTest {
     private val hero = PointPx(900f, 300f)
+    private val start = PointPx(750f, 380f)
     private val slot = PointPx(100f, 650f)
 
     @Test fun `a tap waits long enough for a popup to be fully drawn before the finger may lift`() {
         val plan = GesturePlan.of(Gesture.Tap(PointPx(5f, 6f)))
-        assertEquals(listOf(Finger(PointPx(5f, 6f), downMs = 0, holdMs = 0)), plan.fingers)
+        assertEquals(listOf(Finger(PointPx(5f, 6f), PointPx(5f, 6f), downMs = 0, holdMs = 0)), plan.fingers)
         assertTrue("hộp thoại của game hiện hết sau 133 ms", plan.lookMs >= 140)
     }
 
     @Test fun `in a fight the hero finger comes first and stays after the slot finger has left`() {
-        val plan = GesturePlan.of(Gesture.Combat(HeroMove(hero, 550), slot))
+        val plan = GesturePlan.of(Gesture.Combat(HeroMove(start, hero, 550), slot))
         assertEquals(listOf(hero, slot), plan.fingers.map { it.at })
         val (steering, tapping) = plan.fingers
+        assertEquals("kéo từ cạnh hero ra", start, steering.from); assertEquals("ô quân thì chạm yên một chỗ", slot, tapping.from)
         assertEquals(0, steering.downMs); assertTrue(tapping.downMs > 0)
         assertTrue("tính từ ngón đặt xuống sau cùng", plan.lookMs >= tapping.downMs + 140)
         assertEquals("giữ hero đủ 550 ms", 550, plan.lookMs + steering.holdMs); assertEquals(0, tapping.holdMs)
     }
 
     @Test fun `the hero can be moved without tapping a slot`() {
-        val plan = GesturePlan.of(Gesture.Combat(HeroMove(hero, 550), null))
+        val plan = GesturePlan.of(Gesture.Combat(HeroMove(start, hero, 550), null))
         assertEquals(listOf(hero), plan.fingers.map { it.at }); assertEquals(550, plan.lookMs + plan.fingers.single().holdMs)
     }
 
-    @Test fun `a hold never lasts longer than an emergency stop can wait`() {
-        val plan = GesturePlan.of(Gesture.Combat(HeroMove(hero, 90_000), slot))
-        assertTrue(plan.lookMs + plan.fingers.maxOf { it.holdMs } <= 1_000)
+    @Test fun `a hold has an end even if the app never comes back to lift the finger`() {
+        val plan = GesturePlan.of(Gesture.Combat(HeroMove(start, hero, 90_000), slot))
+        assertTrue(plan.lookMs + plan.fingers.maxOf { it.holdMs } <= 2_000)
     }
 
     @Test fun `a withdrawn finger ends far outside any button and inside the screen`() {

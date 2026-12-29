@@ -4,8 +4,8 @@ import com.nguyennquan.rr2autofarmer.automation.Gesture
 import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
 
-/** Một ngón tay đặt xuống tại [at] sau [downMs], và còn giữ thêm [holdMs] sau khi đã được phép nhấc. */
-data class Finger(val at: PointPx, val downMs: Long, val holdMs: Long)
+/** Một ngón tay đặt xuống tại [from] sau [downMs], trượt tới [at], và còn giữ thêm [holdMs] ở đó sau khi đã được phép nhấc. */
+data class Finger(val from: PointPx, val at: PointPx, val downMs: Long, val holdMs: Long)
 
 /** Các ngón của một cử chỉ. Tới [lookMs] thì mọi ngón đã đặt đủ lâu để nhìn lại màn hình trước khi nhấc. */
 data class GesturePlan(val fingers: List<Finger>, val lookMs: Long) {
@@ -17,19 +17,19 @@ data class GesturePlan(val fingers: List<Finger>, val lookMs: Long) {
         private const val SETTLED_MS = 150L
         private const val SLOT_DOWN_MS = 60L
 
-        /** Ngắn để lệnh dừng khẩn cấp luôn có hiệu lực nhanh. */
-        private const val LONGEST_MS = 1_000L
+        /** Dừng khẩn cấp thì nhấc tay ngay giữa chừng; giới hạn này là để cú giữ nào cũng tự hết nếu app không còn trả lời. */
+        private const val LONGEST_MS = 2_000L
 
         /** Phần chiều ngắn của màn hình; hơn hai lần chiều cao nút lớn nhất của game. */
         private const val AWAY = 0.34f
 
         fun of(gesture: Gesture): GesturePlan = when (gesture) {
-            is Gesture.Tap -> GesturePlan(listOf(Finger(gesture.at, 0, 0)), SETTLED_MS)
+            is Gesture.Tap -> GesturePlan(listOf(Finger(gesture.at, gesture.at, 0, 0)), SETTLED_MS)
             is Gesture.Combat -> {
-                val slot = gesture.slot?.let { Finger(it, SLOT_DOWN_MS, 0) }
+                val slot = gesture.slot?.let { Finger(it, it, SLOT_DOWN_MS, 0) }
                 val look = (slot?.downMs ?: 0) + SETTLED_MS
                 val rest = (gesture.move.durationMs.coerceAtMost(LONGEST_MS) - look).coerceAtLeast(0)
-                GesturePlan(listOfNotNull(Finger(gesture.move.to, 0, rest), slot), look)
+                GesturePlan(listOfNotNull(Finger(gesture.move.from, gesture.move.to, 0, rest), slot), look)
             }
         }
 

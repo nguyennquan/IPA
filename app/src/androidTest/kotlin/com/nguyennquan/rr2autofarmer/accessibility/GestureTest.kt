@@ -63,14 +63,14 @@ class GestureTest {
     }
 
     /**
-     * Trò chơi phủ kín màn hình, không còn thanh nào của hệ thống nằm trên, và đã nhận được cú chạm. Sau khi đổi cỡ màn hình,
-     * hệ thống có thể chưa đưa cú chạm nào tới cửa sổ; ngón tay của chính test cho biết lúc nào được.
+     * Trò chơi phủ kín màn hình và đã nhận được cú chạm. Sau khi đổi cỡ màn hình, hệ thống có thể chưa đưa cú chạm nào tới cửa
+     * sổ; ngón tay của chính test cho biết lúc nào được. Khi chạm sát mép ([barsMatter]) thì phải chờ cả các thanh của hệ thống ẩn đi.
      */
-    private fun openTouchpad() {
+    private fun openTouchpad(barsMatter: Boolean = true) {
         Simulator.start(Scene.TOUCHPAD)
         val (long, short) = Phone.size.let { maxOf(it.width, it.height) to minOf(it.width, it.height) }
-        awaitTrue("cửa sổ trò chơi phủ kín $long x $short") { Phone.frontWindow()?.let { it.width() == long && it.height() == short } == true }
-        awaitTrue("các thanh của hệ thống ẩn đi") { !Phone.showsSystemBars() }
+        awaitTrue("cửa sổ trò chơi phủ kín $long x $short") { Phone.frontCovers(long, short) }
+        if (barsMatter) awaitTrue("các thanh của hệ thống ẩn đi") { !Phone.showsSystemBars() }
         awaitTouch("cú chạm của test tới được trình mô phỏng ở $long x $short") {
             Phone.touch(PointPx(long / 2f, short / 2f))
             SystemClock.sleep(200)
@@ -99,12 +99,19 @@ class GestureTest {
         assertTrue("lệch $worst pixel", worst < 2.0)
     }
 
-    @Test fun aCombatGestureHoldsOneFingerWhileOthersTap() {
+    /** Ngón dẫn hero kéo từ cạnh hero ra rồi giữ ở đó, trong lúc ngón kia chạm một ô quân và nhấc lên trước. */
+    @Test fun aCombatGestureDragsOneFingerWhileAnotherTaps() {
         rig.start(FarmCommand.PROBE)
-        openTouchpad()
-        val frame = rig.app.capture.geometry.value!!.frame
-        fun at(x: Float, y: Float) = PointPx(frame.width * x, frame.height * y)
-        send(Gesture.Combat(HeroMove(at(0.7f, 0.3f), 900), at(0.3f, 0.8f)), fingers = 2)
+        openTouchpad(barsMatter = false)
+        val geometry = rig.app.capture.geometry.value!!
+        fun at(x: Float, y: Float) = PointPx(geometry.frame.width * x, geometry.frame.height * y)
+        val start = at(0.55f, 0.42f); val end = at(0.65f, 0.3f); val slot = at(0.3f, 0.8f)
+        send(Gesture.Combat(HeroMove(start, end, 900), slot), fingers = 2)
+        awaitTrue("cả hai ngón đã nhấc") { Simulator.journal.lifts.size == 2 }
+        val seen = Simulator.journal
+        fun off(aims: List<PointPx>, landed: List<PointPx>) = aims.map(geometry::toDisplay).zip(landed) { a, b -> hypot(a.x - b.x, a.y - b.y) }.max()
+        assertTrue("đặt xuống ở ${seen.points}", off(listOf(start, slot), seen.points) < 2)
+        assertTrue("nhấc lên ở ${seen.lifts}", off(listOf(slot, end), seen.lifts) < 2)
     }
 
     /** Màn hình đổi sau khi ngón tay đã đặt xuống: nút dưới ngón tay không được kích hoạt. */

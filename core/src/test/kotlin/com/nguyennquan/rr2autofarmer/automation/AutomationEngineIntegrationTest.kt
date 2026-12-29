@@ -110,6 +110,35 @@ class AutomationEngineIntegrationTest {
         assertEquals(1, e.stats.battles); assertEquals(0, e.stats.recoveries)
     }
 
+    @Test fun `a chamber where every chest shows a price pauses and says why`() = runTest {
+        val g = game().apply { chestCost = Cost.Food(null) }
+        val e = engine(g)
+        drive(e, 90_000)
+        assertEquals(HaltCause.CHAMBER_STUCK, e.now.cause); assertEquals(1, e.stats.battles)
+        assertFalse(UiElement.CHEST in g.tapped); assertEquals(0, e.stats.recoveries)
+    }
+
+    @Test fun `a dry run only tells that it would stop at the priced chests`() = runTest {
+        val g = game().apply { chestCost = Cost.Food(null) }
+        val e = engine(g, real.copy(dryRunMode = true))
+        g.show(ScreenKind.CHAMBER_OF_FORTUNE)
+        drive(e, 120_000) {
+            kotlinx.coroutines.delay(100_000)
+            assertEquals(GameState.OPEN_CHEST, e.now.state); assertEquals(HaltCause.CHAMBER_STUCK.label, e.now.message)
+        }
+    }
+
+    /** Người dùng chưa khoanh thanh máu thì app vẫn phải biết lúc nào đang đánh để dùng phép. */
+    @Test fun `spells are cast where the hero is held up, even without a marked health bar`() = runTest {
+        val casts = listOf(false, true).map { held ->
+            val g = game().apply { calibrated = false; heldUp = held; endless = true }
+            drive(engine(g), 80_000)
+            g.spellTaps
+        }
+        assertTrue("đi thong thả ${casts[0]} phép, bị chặn đường ${casts[1]} phép", casts[1] >= casts[0] * 2)
+        assertTrue("không đọc được máu thì không được ghi là ổn", logs.none { "máu hero ổn" in it.message })
+    }
+
     @Test fun `a game that hangs in the middle of a battle pauses with its own reason`() = runTest {
         val g = game().apply { hung = true }
         val e = engine(g)

@@ -77,6 +77,26 @@ Mức chắc chắn: **File**. Riêng công thức cỡ chữ và tỷ lệ phó
 | 1920x1080 | 485 pixel, 287,4 đơn vị | 22 pixel (tính ra 22,7) | 27 pixel (tính ra 28,4) |
 | 2400x1080 | 485 pixel, 287,4 đơn vị | 22 pixel (tính ra 22,7) | 27 pixel (tính ra 28,4) |
 
+## Trận đấu: camera, điều khiển, thời gian
+
+Đọc từ mã máy của `libkeengame.so` và từ dữ liệu cân bằng của phần hướng dẫn (`balancing_tutorial_battlebasics`). Mức chắc chắn: **File**. Chưa ai thấy một trận thật để đối chiếu, và máy chủ có thể gửi về các con số khác.
+
+| Điều đọc được | Chi tiết |
+|---|---|
+| Hero luôn ở giữa màn hình | Camera nhìn xuống 45°, góc mở 45°, cách hero 7,5 đơn vị theo chiều ngang và 7,5 theo chiều cao |
+| Camera xoay theo đường | Hướng tới cổng thành luôn chạy chếch lên bên phải, khoảng 38° so với phương ngang của màn hình, cả sau khúc cua |
+| Hai kiểu điều khiển | Trong Tùy chọn của game: "Cổ điển", hoặc "Cần" đặt bên trái hay bên phải |
+| Kiểu "Cổ điển" | Hero đi về phía ngón tay đang giữ. Nhấc tay thì dừng trong nửa giây. Chạm nhanh dưới 0,2 giây thì hero tự đi tới chỗ đó hoặc đánh kẻ địch ở đó |
+| Kiểu "Cần" | Tâm của cần là chỗ ngón tay **chạm xuống**, bất kỳ đâu trên mặt đất. Hero đi theo hướng ngón tay kéo ra khỏi tâm; giữ yên một chỗ thì hero không đi |
+| Nhiều ngón tay cùng lúc | Game nhận tới tám ngón riêng biệt: một ngón dẫn hero, ngón khác bấm ô quân |
+| Hero tự đánh | Có kẻ địch trong tầm là đánh, kể cả đang đi. App không phải chỉ mục tiêu |
+| Tường hai bên đường | Hero trượt dọc theo tường, không bị kẹt lại |
+| Tốc độ hero | 3 đơn vị mỗi giây ở mọi cấp; một ô đường dài 5 đơn vị |
+| Thời gian một trận | Theo số ô đường: 13 ô 80 giây, 15 ô 90, 17 ô 102, 19 ô 114, 21 ô 126, 23 ô 138, 25 ô 150 |
+| Ô quân và ô phép | Có cờ khiến ô vẫn được dùng khi ngón tay trượt ra ngoài. App rút tay khỏi ô thì quân hoặc phép đó có thể vẫn được dùng; hai loại này không tốn đá quý |
+
+Vì vậy app dẫn hero bằng cách đặt ngón tay xuống cạnh hero rồi **kéo ra** theo hướng lên bên phải 40° và giữ ở đó. Cách này đúng cho cả hai kiểu điều khiển nên bạn không phải đổi Tùy chọn của game. Nếu hướng đọc được từ file mà sai, app thấy mặt đất không trôi thì thử lần lượt các hướng khác.
+
 ## App dựa vào điều gì của game
 
 | Điều app dùng | Khi game đổi thì sao |
@@ -85,6 +105,7 @@ Mức chắc chắn: **File**. Riêng công thức cỡ chữ và tỷ lệ phó
 | Font chữ số của game | Đổi font: app tự theo. Đổi định dạng file: chỉ còn OCR, app sẽ từ chối tin số nếu bật "Bắt buộc hai cách đọc" |
 | Nhãn tiếng Anh và tiếng Việt | Đổi chữ: màn hình đó thành "lạ", app dừng |
 | Công thức phóng giao diện theo độ phân giải | Đổi công thức: nhận diện biểu tượng giảm, cần cắt ảnh mẫu |
+| Hero ở giữa màn hình, đường chạy lên bên phải | Đổi camera: hero đi sai hướng, app tự dò hướng khác nên trận chậm hơn hoặc thua |
 
 Ngôn ngữ khác tiếng Anh và tiếng Việt chưa được hỗ trợ. Hãy đổi ngôn ngữ game sang một trong hai.
 
@@ -102,7 +123,8 @@ Mọi màn hình sau bước đăng nhập **chưa được nhìn thấy**.
 ## Chưa rõ, cần kiểm tra trên game thật
 
 - Hình dạng màn hình lúc đang tìm đối thủ và lúc tải trận.
-- Vị trí các rương trong Phòng Vận may; ảnh rương dùng định dạng nén chưa giải mã được, nên có thể phải khoanh vùng.
+- Vị trí và hình dáng các rương trong Phòng Vận may. Game vẽ rương bằng mô hình 3D nên trong file không có ảnh rương để làm mẫu; bạn phải khoanh vùng.
+- Trận thật có đúng như mục "Trận đấu" ở trên không: camera, tốc độ hero, thời gian trận.
 - Rương ngọc tím hoặc vàng trả thưởng tại chỗ hay qua hộp thoại. App xử lý cả hai.
 - Game có giới hạn việc chạy trên emulator hay không. Trong thư viện native không thấy chuỗi nào về phát hiện emulator hoặc root; phần Java và SDK quảng cáo chưa được kiểm tra.
 

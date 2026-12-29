@@ -1,6 +1,7 @@
 package com.nguyennquan.rr2autofarmer.battle
 
 import com.nguyennquan.rr2autofarmer.core.RectPx
+import com.nguyennquan.rr2autofarmer.testing.GroundView
 import com.nguyennquan.rr2autofarmer.testing.Pictures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,6 +14,10 @@ import org.opencv.core.Point
 import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.imgproc.Imgproc
+import java.util.Random
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 class BattleReadersTest {
     init { Pictures.load() }
@@ -81,6 +86,31 @@ class BattleReadersTest {
         }
     }
 
+    /** Camera của game nhìn chéo xuống: phần đất gần trôi nhanh gấp nhiều lần phần xa, không như một tấm nền phẳng. */
+    @Test fun `under the camera of the game every step is seen and standing is standing`() {
+        val ground = GroundView()
+        val road = 0.7
+        for (troops in listOf(0, 10)) for (far in listOf(0.0, 0.2, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)) {
+            fun look(at: Double, moment: Int) = ground.at(at * cos(road), at * sin(road), road + GroundView.ASIDE).also { crowd(it, moment, troops) }
+            val motion = CameraMotionEstimator()
+            motion.update(look(0.0, 1))
+            val seen = motion.update(look(far, 2))!!
+            val what = "đi $far đơn vị giữa $troops quân: $seen"
+            // Giữa đám đông thì được phép nói là không rõ, vì khi đó bộ dẫn hero cứ đi tiếp.
+            if (far == 0.0) assertTrue(what, if (troops == 0) seen.isClear && !seen.isMoving else !seen.isMoving) else assertTrue(what, seen.isMoving || !seen.isClear)
+            if (troops == 0 && far in 0.1..0.5) assertEquals(what, far * ONE_UNIT, hypot(seen.dx, seen.dy) / 720.0, far * ONE_UNIT / 4)
+        }
+    }
+
+    /** Hero và quân: các hình nhiều màu quanh giữa màn hình, mỗi lúc một chỗ khác. */
+    private fun crowd(on: Mat, moment: Int, count: Int) {
+        val random = Random(moment.toLong())
+        repeat(count) {
+            val x = 640 + random.nextGaussian() * 170; val y = 330 + random.nextGaussian() * 80
+            Imgproc.circle(on, Point(x, y), 16 + random.nextInt(14), Scalar(40.0 + random.nextInt(200), 40.0 + random.nextInt(200), 40.0 + random.nextInt(200)), -1)
+        }
+    }
+
     @Test fun `explosions and flashes on a still background are not a walk`() {
         val world = Pictures.noise(1280, 720, seed = 4, blur = 6.0)
         val motion = CameraMotionEstimator()
@@ -98,5 +128,10 @@ class BattleReadersTest {
         fun frame(x: Double) = world.clone().also { Imgproc.circle(it, Point(x, 380.0), 45, Scalar(240.0, 200.0, 40.0), -1) }
         motion.update(frame(600.0))
         assertFalse(motion.update(frame(660.0))!!.isMoving)
+    }
+
+    private companion object {
+        /** Hero đi một đơn vị trên đường thì mặt đất dưới chân trôi 0,095 chiều cao màn hình. */
+        const val ONE_UNIT = 0.095
     }
 }

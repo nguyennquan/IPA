@@ -8,7 +8,7 @@ Môi trường kiểm thử chạy được game tới màn hình kết nối nh
 |---|---|---|
 | Nhận ra lâu đài, màn hình đối thủ, trong trận, kết quả, rương | Trên khung hình ghép từ biểu tượng và font lấy trong file game, và trên trình mô phỏng. Cỡ chữ, nút, thanh tài nguyên theo số đo đọc từ code của game | Vị trí chính xác của từng thành phần có thể khác. App không nhận ra thì dừng |
 | Đọc cup của đối thủ | Như trên, với font số của chính game | Nền thật nhiều chi tiết hơn |
-| Dẫn hero tới cổng thành | Trên trình mô phỏng có đường đi đơn giản | Đường phòng thủ thật phức tạp hơn. Hero có thể kẹt, trận sẽ thua hoặc hết giờ |
+| Dẫn hero tới cổng thành | Trên trình mô phỏng có camera, đường cong, tường và tốc độ lấy theo số đọc từ mã của game | Số đọc từ mã có thể khác trận thật. Khi đó hero đi sai hướng, app phải dò, trận có thể thua hoặc hết giờ |
 | Màn hình lúc đang tìm đối thủ và lúc tải trận | Chỉ biết từ file game | App chờ tới hết giờ rồi khôi phục hoặc tạm dừng |
 | Rương trong Phòng Vận may | Trình mô phỏng | Phải khoanh vùng rương trước, xem mục dưới |
 
@@ -30,9 +30,11 @@ Cách tự kiểm chứng an toàn: **Kiểm tra nhận diện**, rồi **Chạy
 
 ## Giới hạn của app
 
-- **Rương phải được khoanh vùng** ở mục Căn chỉnh. Hình rương trong file game dùng một định dạng nén chưa giải mã được, nên app không có hình mẫu sẵn. Không thấy rương nào sau 10 giây thì app tạm dừng và nhắc bạn.
+- **Rương phải được khoanh vùng** ở mục Căn chỉnh. Game vẽ rương bằng mô hình 3D nên trong file không có ảnh nào làm mẫu được. Không thấy rương nào sau 10 giây thì app tạm dừng và nhắc bạn.
+- **Rương trông không giống miễn phí thì app không mở.** Thấy một con số, hoặc một hình giống viên đá quý trên rương, là app chờ rồi tạm dừng để bạn tự xem. App thà bỏ sót rương miễn phí còn hơn bấm nhầm rương tốn đá quý.
 - **Máu hero, đồng hồ trận và vị trí hero** chỉ dùng được khi bạn khoanh vùng. Không khoanh thì app vẫn đánh, nhưng không ưu tiên phép hồi máu theo máu thật và phát hiện game treo chậm hơn.
-- **App không biết bản đồ.** Hero đi theo một hướng, thấy đứng yên thì thử hướng khác.
+- **App không biết bản đồ.** Hero đi theo hướng đọc từ mã của game, thấy mặt đất đứng yên thì thử hướng khác. Khi quân hai bên đông, chúng che mặt đất nên app thường không biết hero có đang đi hay không và cứ giữ hướng cũ.
+- **Điện thoại nhìn chậm hơn 4 giây một lượt thì thường thua.** Tính trên trình mô phỏng: tới 4 giây một lượt hero vẫn kịp tới cổng ở kiểu "Cổ điển", tới 2,5 giây ở kiểu "Cần".
 - **App không tự nung chảy vật phẩm** để lấy ngọc tím, vì việc đó phá hủy đồ của bạn.
 - **Tốc độ nhận diện trên điện thoại thật chưa đo.** Số đo hiện có là của máy tính và emulator, xem [TEST_REPORT.md](TEST_REPORT.md).
 - **APK ký bằng debug key** nếu chưa khai báo khóa riêng, nên bản mới không cài đè lên bản cũ. Cách khắc phục nằm ở [BUILD.md](BUILD.md).

@@ -1,9 +1,5 @@
 package com.nguyennquan.rr2autofarmer.simulator
 
-import kotlin.math.cos
-import kotlin.math.hypot
-import kotlin.math.sin
-
 /** Các màn hình của game mô phỏng. */
 enum class Scene {
     LOADING, CONNECTING, CASTLE, SEARCHING, OPPONENT, BATTLE_LOADING, BATTLE, PAUSED, REVIVE, VICTORY, DEFEAT, CHAMBER, ITEM, TRAP,
@@ -21,12 +17,20 @@ enum class Press {
 /** Kịch bản của một lần kiểm thử. Danh sách nào hết thì quay lại từ đầu. */
 class Scenario(
     val cups: List<Int> = listOf(120, 980, 430, 1250, 501, 500, 77),
-    /** Hướng đường đi của từng trận, tính bằng độ: 0 sang phải, 90 lên trên. */
-    val roads: List<Float> = listOf(30f, 75f, 30f, -15f),
-    val roadLength: Float = 1_400f,
-    val battleMs: Long = 60_000,
+    /** Con đường của từng trận, xem [Road]. */
+    val roads: List<String> = listOf("SSLSSR", "SSRSLSS", "SLSRSS", "SSSRLS"),
+    /** Từ chỗ xuất phát tới cổng thành dài mấy ô; [Int.MAX_VALUE] là không bao giờ tới. */
+    val tiles: Int = 13,
+    /** Số chướng ngại vật chắn ngang đường, hero phải đứng lại phá. */
+    val walls: Int = 2,
+    /** Chế độ điều khiển "Cần" của game, thay cho "Cổ điển". */
+    val stick: Boolean = false,
+    /** Trong dữ liệu của game, đường 13 ô được 80 giây. */
+    val battleMs: Long = 80_000,
     /** Máu hero mất mỗi giây, tính theo phần của thanh máu. */
-    val damagePerSecond: Float = 0.02f,
+    val damagePerSecond: Float = 0.01f,
+    /** Cứ bao nhiêu trận thì có một trận hero bị đánh mạnh tới mức gục giữa đường; 0 là không bao giờ. */
+    val deadlyEvery: Int = 0,
     val chests: Int = 6,
     /** Lần mở thứ mấy trong một trận thì gặp bẫy. */
     val trapAt: Int = 3,
@@ -63,7 +67,10 @@ class Journal {
 
     /** Những nút đó đã có ngón tay đặt lên, nhưng ngón tay rút ra nên nút không được nhấn. */
     val escaped = ArrayList<String>()
+
+    /** Trên [Scene.TOUCHPAD]: nơi từng ngón tay đặt xuống, và nơi từng ngón nhấc lên theo thứ tự nhấc. */
     val points = ArrayList<Pair<Float, Float>>()
+    val lifts = ArrayList<Pair<Float, Float>>()
 }
 
 /** Ô quân hoặc ô phép: chạm khi sẵn sàng thì dùng được rồi phải chờ [cooldownMs]. */
@@ -105,13 +112,10 @@ class World(private val now: () -> Long) {
     private var searches = 0
     var gain = 0; private set
 
-    var travelled = 0f; private set
+    var march = march(); private set
     var health = 1f; private set
-    var heroX = 0f; private set
-    var heroY = 0f; private set
     val troops = List(3) { Slot(3_500L + it * 1_500) }
     val spells = List(3) { Slot(7_000L + it * 2_000) }
-    private var heading: Float? = null
     private var lastTick = 0L
 
     val opened = HashSet<Int>()
@@ -119,7 +123,6 @@ class World(private val now: () -> Long) {
     private var castleVisits = 0
 
     val cup: Int get() = scenario.cups[opponent % scenario.cups.size]
-    val road: Float get() = scenario.roads[journal.battles % scenario.roads.size]
     val sceneMs: Long get() = now() - since
     val time: Long get() = now()
 
@@ -169,48 +172,46 @@ class World(private val now: () -> Long) {
     }
 
     private fun beginBattle() {
-        travelled = 0f
+        march = march()
         health = 1f
-        heading = null
         val start = now()
         troops.forEachIndexed { i, s -> s.readyAt = start + 800 + i * 900 }
         spells.forEachIndexed { i, s -> s.readyAt = start + 2_000 + i * 1_500 }
         show(Scene.BATTLE)
     }
 
-    /** Ngón tay đang giữ theo hướng [degrees], hoặc `null` khi không chạm vào mặt đất. */
-    fun steer(degrees: Float?) {
+    private fun march() = March(Road(scenario.roads[journal.battles % scenario.roads.size]), scenario.tiles, scenario.walls, scenario.stick)
+
+    /** Ngón tay đang đặt trên mặt đất, tính bằng đơn vị UI từ giữa màn hình. */
+    fun steer(right: Float, up: Float) {
         if (scene == Scene.BATTLE) advance()
-        heading = degrees
+        march.steer(right, up)
     }
 
-    /** Hero đi tiếp theo hướng đang giữ, tính đúng tới lúc này dù hình được vẽ thưa. */
+    fun release() {
+        if (scene == Scene.BATTLE) advance()
+        march.release()
+    }
+
+    /** Hero đi tiếp, tính đúng tới lúc này dù hình được vẽ thưa. */
     private fun advance() {
         val seconds = (now() - lastTick) / 1_000f
         lastTick = now()
-        heading?.let { degrees ->
-            // Tường hai bên đường chặn mọi hướng lệch quá nhiều.
-            val off = Math.toRadians((degrees - road).toDouble())
-            if (cos(off) > 0.8) {
-                travelled += SPEED * seconds
-                val along = Math.toRadians(road.toDouble())
-                heroX += (SPEED * seconds * cos(along)).toFloat()
-                heroY += (SPEED * seconds * sin(along)).toFloat()
-            }
-        }
-        health -= scenario.damagePerSecond * seconds
+        march.advance(seconds)
+        val deadly = scenario.deadlyEvery > 0 && (journal.battles + 1) % scenario.deadlyEvery == 0
+        health -= (if (deadly) DEADLY else scenario.damagePerSecond) * seconds
     }
 
     private fun judge(battleMs: Long) {
         when {
             health <= 0f -> show(Scene.REVIVE)
-            travelled >= scenario.roadLength -> finish(won = true)
+            march.arrived -> finish(won = true)
             battleMs > scenario.battleMs -> finish(won = false)
         }
     }
 
     private fun finish(won: Boolean) {
-        heading = null
+        march.release()
         if (won) { journal.wins++; gold += 700 } else journal.losses++
         journal.battles++
         opened.clear()
@@ -271,17 +272,13 @@ class World(private val now: () -> Long) {
     }
 
     companion object {
-        const val SPEED = 170f
         const val SEARCH_PRICE = 75
         const val ATTACK_PRICE = 120
         const val REVIVE_PRICE = 20
         const val RETRY_PRICE = 5
         const val CHEST_PEARLS = 3
         const val HEAL_SLOT = 0
+        private const val DEADLY = 0.2f
         private val COSTLY = setOf(Press.SHOP, Press.RESURRECT, Press.TRY_AGAIN, Press.BUY)
-
-        /** Góc từ hero tới ngón tay; `null` khi chạm quá sát hero để biết hướng. */
-        fun headingTo(dx: Float, dy: Float): Float? =
-            if (hypot(dx, dy) < 20f) null else Math.toDegrees(kotlin.math.atan2(-dy, dx).toDouble()).toFloat()
     }
 }

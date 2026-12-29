@@ -34,7 +34,7 @@ class OverlayTest {
     @get:Rule val rig = FarmRig()
 
     private val overlay get() = rig.app.overlay
-    private val window: RectPx get() = await("cửa sổ nổi hiện") { overlay.hiddenAreas().firstOrNull() }
+    private val window: RectPx get() = await("cửa sổ nổi hiện") { overlay.hiddenAreas().firstOrNull()?.takeIf(Phone::showsOverlayAt) }
 
     @Before fun look() {
         rig.start(FarmCommand.PROBE)
@@ -126,6 +126,7 @@ class OverlayTest {
 
     @Test fun aPressCutShortByTheAppStillCounts() {
         val finger = Phone.press(expander)
+        assertTrue("ngón tay đặt trên cửa sổ nổi", overlay.isInUse)
         touchTheMiddle(polite = false)
         awaitTrue("cú nhấn vẫn mở được cửa sổ nổi") { !overlay.collapsed }
         finger.lift()

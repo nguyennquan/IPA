@@ -62,12 +62,12 @@ class AccessibilityGestureService : AccessibilityService() {
     }
 
     /**
-     * Đặt các ngón tay của [plan] xuống màn hình cỡ [screen] và giữ yên, rồi hỏi [stillRight]: đúng thì nhấc tay tại chỗ, sai
-     * thì trượt ra ngoài mới nhấc. Ngón tay đã đặt xuống thì luôn được nhấc lên, kể cả khi bị ngắt giữa chừng.
+     * Đặt các ngón tay của [plan] xuống màn hình cỡ [screen], kéo ngón nào cần kéo rồi giữ yên, sau đó hỏi [stillRight]: đúng thì
+     * nhấc tay tại chỗ, sai thì trượt ra ngoài mới nhấc. Ngón tay đã đặt xuống thì luôn được nhấc lên, kể cả khi bị ngắt giữa chừng.
      */
     suspend fun touch(plan: GesturePlan, screen: FrameSize, stillRight: suspend () -> Boolean): GestureResult {
         val started = SystemClock.elapsedRealtime()
-        val held = plan.fingers.map { StrokeDescription(spot(it.at), it.downMs, plan.lookMs - it.downMs, true) }
+        val held = plan.fingers.map { StrokeDescription(slide(it.from, it.at), it.downMs, plan.lookMs - it.downMs, true) }
         var mayBeDown = true
         try {
             val placed = send(held)
@@ -88,7 +88,7 @@ class AccessibilityGestureService : AccessibilityService() {
 
     private fun spot(at: PointPx) = Path().apply { moveTo(at.x, at.y) }
 
-    private fun slide(from: PointPx, to: PointPx) = spot(from).apply { lineTo(to.x, to.y) }
+    private fun slide(from: PointPx, to: PointPx) = spot(from).apply { if (to != from) lineTo(to.x, to.y) }
 
     /**
      * `false` khi hệ thống không nhận, hoặc đã hủy vì người dùng vừa chạm vào màn hình: khi đó không còn ngón tay nào của app.

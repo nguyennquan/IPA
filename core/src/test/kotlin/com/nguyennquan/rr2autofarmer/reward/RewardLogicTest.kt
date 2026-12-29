@@ -27,7 +27,8 @@ class RewardLogicTest {
 
     private fun manager(order: ChestOrder = ChestOrder.LEFT_TO_RIGHT) = ChestManager(order, seed = 7).also { it.beginVisit() }
 
-    private fun ChestManager.pick(o: ScreenObservation, now: Long = 0) = (next(o, now) as? ChestChoice.Open)?.chest?.bounds?.left
+    /** Rương được chọn sau hai lần nhìn cùng một cảnh. */
+    private fun ChestManager.pick(o: ScreenObservation, now: Long = 0) = next(o, now).let { (next(o, now) as? ChestChoice.Open)?.chest?.bounds?.left }
 
     @Test fun `free chests are opened in the configured order`() {
         val o = chamber(chest(500), chest(100), chest(900))
@@ -35,6 +36,20 @@ class RewardLogicTest {
         assertEquals(900, manager(ChestOrder.RIGHT_TO_LEFT).pick(o))
         assertEquals(500, manager(ChestOrder.CENTER_FIRST).pick(o))
         assertTrue(manager(ChestOrder.RANDOM).pick(o) in setOf(100, 500, 900))
+    }
+
+    @Test fun `a chest is opened only after it looked free twice in a row`() {
+        val m = manager(); val free = chamber(chest(100)); val priced = chamber(chest(100, Cost.Gems(5)))
+        assertEquals(ChestChoice.Wait, m.next(free, 0))
+        assertEquals("giá vừa hiện ra thì những lần thấy miễn phí trước đó không còn giá trị", ChestChoice.Done, m.next(priced, 400))
+        assertEquals(ChestChoice.Wait, m.next(free, 800))
+        assertTrue(m.next(free, 1_200) is ChestChoice.Open)
+    }
+
+    @Test fun `a chest whose price comes and goes is never opened and does not hold the app forever`() {
+        val m = manager()
+        val choices = (0 until 60).map { m.next(chamber(chest(100, if (it % 2 == 0) Cost.None else Cost.Gems(5))), it * 500L) }
+        assertTrue("$choices", choices.none { it is ChestChoice.Open }); assertEquals(ChestChoice.Stuck, choices.last())
     }
 
     @Test fun `an opened chest is never chosen again`() {
@@ -58,7 +73,7 @@ class RewardLogicTest {
         val m = manager(); val after = chamber(chest(100, brightness = OPEN))
         m.onTapped(chest(100), 0)
         m.next(after, 1_000)
-        assertEquals(listOf(ChestChoice.Done, ChestChoice.Done), listOf(m.next(after, 3_000), m.next(after, 60_000)))
+        assertEquals(listOf(ChestChoice.Done, ChestChoice.Done), listOf(m.next(after, 3_000), m.next(after, 12_000)))
         assertEquals(1, m.openedCount)
     }
 
@@ -76,11 +91,36 @@ class RewardLogicTest {
         assertEquals("rương hiện ra muộn vẫn được mở", 100, m.pick(chamber(chest(100)), 13_000))
     }
 
-    @Test fun `paid chests are never opened`() =
-        assertEquals(ChestChoice.Done, manager().next(chamber(chest(100, Cost.Gems(10)), chest(500, Cost.Gold(10))), 0))
+    @Test fun `a game that stays in the chamber although nothing is free is reported`() {
+        val m = manager(); val o = chamber(chest(100, Cost.Gems(10)), chest(500, Cost.Food(null)))
+        assertEquals(listOf(ChestChoice.Done, ChestChoice.Done), listOf(m.next(o, 1_000), m.next(o, 15_000)))
+        assertEquals(ChestChoice.Stuck, m.next(o, 25_000))
+        assertEquals("một rương miễn phí hiện ra thì mở tiếp", 900, m.pick(chamber(chest(900)), 26_000))
+        m.onTapped(chest(900), 26_000); m.onOpened()
+        assertEquals("sau rương đó phải chờ lại từ đầu", ChestChoice.Done, m.next(o, 27_000))
+    }
 
-    @Test fun `an unknown price pauses`() =
-        assertEquals(ChestChoice.UnknownCost, manager().next(chamber(chest(100, Cost.Unknown)), 0))
+    @Test fun `paid chests are never opened`() =
+        assertNull(manager().pick(chamber(chest(100, Cost.Gems(10)), chest(500, Cost.Gold(10)))))
+
+    @Test fun `an unknown price is looked at again before it pauses`() {
+        val m = manager(); val o = chamber(chest(100, Cost.Unknown))
+        assertEquals(List(3) { ChestChoice.Wait }, listOf(m.next(o, 0), m.next(o, 400), m.next(o, 800)))
+        assertEquals(ChestChoice.UnknownCost, m.next(o, 4_000))
+    }
+
+    @Test fun `one unclear picture does not stop the opening`() {
+        val m = manager()
+        m.next(chamber(chest(100, Cost.Unknown)), 0)
+        assertEquals(100, m.pick(chamber(chest(100)), 5_000))
+        m.onTapped(chest(100), 5_000); m.onOpened()
+        assertEquals("lần không rõ trước đó đã qua", ChestChoice.Wait, m.next(chamber(chest(100), chest(500, Cost.Unknown)), 9_000))
+    }
+
+    @Test fun `free chests are opened before an unknown one matters`() {
+        val m = manager(); val o = chamber(chest(100, Cost.Unknown), chest(500))
+        assertEquals(500, m.pick(o)); assertEquals(500, m.pick(o, 60_000))
+    }
 
     @Test fun `no free opens left means done`() =
         assertEquals(ChestChoice.Done, manager().next(chamber(chest(100), freeOpens = 0), 0))

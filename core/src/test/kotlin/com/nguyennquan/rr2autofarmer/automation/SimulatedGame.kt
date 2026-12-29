@@ -52,6 +52,7 @@ class SimulatedGame(
     val attackedCups = mutableListOf<Int?>()
     var gestures = 0
     var slotTaps = 0
+    var spellTaps = 0
     var reopened = 0
     var cancels = 0
     var launches = 0
@@ -66,8 +67,17 @@ class SimulatedGame(
     /** Game treo giữa trận: hình đứng yên và đồng hồ trận không chạy nữa. */
     var hung = false
 
+    /** Thanh máu và đồng hồ chỉ đọc được khi người dùng đã khoanh vùng. */
+    var calibrated = true
+
+    /** Có thứ chắn đường nên hero dừng lại đánh. */
+    var heldUp = false
+
     /** `false`: bộ nhận diện không tìm ra rương nào, như khi người dùng chưa khoanh vùng rương. */
     var chestsRecognised = true
+
+    /** Giá mà bộ nhận diện thấy trên mọi rương. */
+    var chestCost: Cost = Cost.None
 
     /** Nhấn Tấn công chỉ hiện một hộp thoại lạ thay vì vào trận. */
     var attackRefused = false
@@ -145,7 +155,7 @@ class SimulatedGame(
     }
 
     private fun chestAt(i: Int) =
-        DetectedElement(UiElement.CHEST, RectPx(200 + 200 * i, 200, 300 + 200 * i, 300), 0.95f, look = Look(List(64) { if (i in opened) 150 else 90 }))
+        DetectedElement(UiElement.CHEST, RectPx(200 + 200 * i, 200, 300 + 200 * i, 300), 0.95f, chestCost, look = Look(List(64) { if (i in opened) 150 else 90 }))
 
     private fun elements(): List<DetectedElement> = when (overlay ?: screen) {
         overlay -> overlayElements
@@ -180,9 +190,9 @@ class SimulatedGame(
         }
         val t = now() - since
         val hud = if (kind == ScreenKind.BATTLE) BattleHud(
-            heroHealth = if (hung) 1f else 1f - (t % 10_000) / 20_000f,
-            timerSeconds = if (hung) 42 else 180 - (t / 1_000).toInt(),
-            motion = if (hung) CameraMotion(0f, 0f, 0.9f) else CameraMotion(-9f, 0f, 0.9f),
+            heroHealth = if (!calibrated) null else if (hung) 1f else 1f - (t % 10_000) / 20_000f,
+            timerSeconds = if (!calibrated) null else if (hung) 42 else 180 - (t / 1_000).toInt(),
+            motion = if (hung || heldUp) CameraMotion(0f, 0f, 0.9f) else CameraMotion(-70f, 40f, 0.9f),
             troops = (1..3).map { SlotState(it, RectPx(300 + 100 * it, 640, 380 + 100 * it, 700), t % 3_000 < 1_500, 0.95f) },
             spells = (1..3).map { SlotState(it, RectPx(800 + 100 * it, 640, 880 + 100 * it, 700), t % 7_000 < 1_000, 0.95f) },
         ) else null
@@ -215,7 +225,7 @@ class SimulatedGame(
         advance()
         val shown = elements()
         pressed.filter { it in shown }.forEach(::press)
-        if (slotUnderFinger) slotTaps++
+        if (slotUnderFinger) { slotTaps++; if ((gesture as Gesture.Combat).slot!!.x > 850) spellTaps++ }
         if (gesture is Gesture.Combat) delay(400)
         return GestureResult.DONE
     }

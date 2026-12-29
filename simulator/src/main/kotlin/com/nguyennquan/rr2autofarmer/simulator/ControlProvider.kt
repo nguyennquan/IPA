@@ -31,10 +31,13 @@ class ControlProvider : ContentProvider() {
         val usual = Scenario()
         return Scenario(
             cups = b.getIntArray("cups")?.toList() ?: usual.cups,
-            roads = b.getFloatArray("roads")?.toList() ?: usual.roads,
-            roadLength = b.getFloat("roadLength", usual.roadLength),
+            roads = b.getStringArray("roads")?.toList() ?: usual.roads,
+            tiles = b.getInt("tiles", usual.tiles),
+            walls = b.getInt("walls", usual.walls),
+            stick = b.getBoolean("stick", usual.stick),
             battleMs = b.getLong("battleMs", usual.battleMs),
             damagePerSecond = b.getFloat("damagePerSecond", usual.damagePerSecond),
+            deadlyEvery = b.getInt("deadlyEvery", usual.deadlyEvery),
             chests = b.getInt("chests", usual.chests),
             trapAt = b.getInt("trapAt", usual.trapAt),
             offerEvery = b.getInt("offerEvery", usual.offerEvery),
@@ -52,9 +55,10 @@ class ControlProvider : ContentProvider() {
         putInt("battles", j.battles); putInt("wins", j.wins); putInt("losses", j.losses); putInt("loops", j.loops)
         putInt("chests", j.chests); putInt("reopenedChests", j.reopenedChests)
         putInt("troops", j.troops); putInt("spells", j.spells); putInt("wastedSlotTaps", j.wastedSlotTaps)
-        putFloat("travelled", sharedWorld.travelled); putFloat("health", sharedWorld.health)
+        putFloat("travelled", sharedWorld.march.along); putFloat("health", sharedWorld.health)
         putStringArrayList("forbidden", ArrayList(j.forbidden)); putStringArrayList("escaped", ArrayList(j.escaped))
         putFloatArray("points", j.points.flatMap { listOf(it.first, it.second) }.toFloatArray())
+        putFloatArray("lifts", j.lifts.flatMap { listOf(it.first, it.second) }.toFloatArray())
         putInt("gold", sharedWorld.gold); putInt("food", sharedWorld.food); putInt("pearls", sharedWorld.pearls); putInt("gems", sharedWorld.gems)
     }
 

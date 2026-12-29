@@ -98,6 +98,7 @@ class FarmRig : TestRule {
     /** Ra lệnh và đồng ý cho ghi màn hình như người dùng. */
     fun start(command: FarmCommand = FarmCommand.START) {
         val mustAsk = app.capture.geometry.value == null
+        if (mustAsk) Phone.awaitSteadyDisplay()
         run(command)
         if (mustAsk) Phone.answerCapture(allow = true)
         val mode = if (command == FarmCommand.PROBE) RunMode.PROBE else RunMode.FARM

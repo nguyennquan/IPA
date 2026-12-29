@@ -2,6 +2,9 @@ package com.nguyennquan.rr2autofarmer.testing
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Instrumentation
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.UiAutomation
 import android.content.ComponentName
 import android.content.Context
@@ -14,6 +17,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
@@ -22,6 +26,7 @@ import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import java.util.concurrent.TimeoutException
+import kotlin.math.abs
 
 /** Hỏi lại [read] cho tới khi có câu trả lời; hết giờ thì báo lỗi kèm những gì đang hiện trên màn hình. */
 fun <T : Any> await(what: String, seconds: Int = 10, read: () -> T?): T {
@@ -103,32 +108,76 @@ object Phone {
     fun wake() {
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
+        closeNotifications() // còn mở nếu một lần chạy trước bị ngắt giữa chừng
         shell("svc power stayon true")
+        // "Luôn sáng" chỉ có tác dụng khi đang cắm sạc; lúc giả vờ rút sạc thì màn hình tắt theo thời hạn này, tính từ lần chạm cuối.
+        shell("settings put system screen_off_timeout $SCREEN_ON_MS")
         // Lần đầu có app chiếm toàn màn hình, Android phủ lời nhắc "Vuốt từ trên xuống để thoát" lên cả game.
         shell("settings put secure immersive_mode_confirmations confirmed")
     }
 
+    /** Test vừa đổi màn hình, hoặc chưa biết trước đó có gì vừa đổi nó. */
+    private var restless = true
+
+    /** Hướng tự nhiên của máy là dọc (điện thoại) hay ngang (máy tính bảng, máy ảo). */
+    private val isTallByNature: Boolean by lazy { shell("wm size").lines().first().substringAfter(':').trim().split('x').map(String::toInt).let { (width, height) -> height > width } }
+
     /** Đổi độ phân giải; [longSide] x [shortSide] là kích thước khi cầm ngang. Mật độ điểm ảnh theo máy thật cùng cỡ. */
     fun resize(longSide: Int, shortSide: Int) {
-        shell("wm size ${shortSide}x$longSide")
+        restless = true
+        shell("wm size " + if (isTallByNature) "${shortSide}x$longSide" else "${longSide}x$shortSide")
         shell("wm density ${shortSide * 7 / 18}")
         awaitTrue("màn hình đổi sang $longSide x $shortSide") { size.let { maxOf(it.width, it.height) == longSide && minOf(it.width, it.height) == shortSide } }
     }
 
     fun restoreDisplay() {
+        restless = true
         shell("wm size reset")
         shell("wm density reset")
         automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
     }
 
-    /** Cầm máy dọc hoặc ngang, dù hướng tự nhiên của máy là dọc (điện thoại) hay ngang (máy tính bảng, máy ảo). */
     fun hold(upright: Boolean) {
-        val (width, height) = shell("wm size").lines().last().substringAfter(':').trim().split('x').map(String::toInt)
-        check(automation.setRotation(if (height > width == upright) UiAutomation.ROTATION_FREEZE_0 else UiAutomation.ROTATION_FREEZE_90))
+        restless = true
+        check(automation.setRotation(if (isTallByNature == upright) UiAutomation.ROTATION_FREEZE_0 else UiAutomation.ROTATION_FREEZE_90))
         awaitTrue("màn hình ${if (upright) "dọc" else "ngang"}") { size.let { it.height > it.width } == upright }
     }
 
+    /**
+     * Sau khi màn hình đổi cỡ, Android còn đổi cấu hình thêm vài lần trong nhiều giây, ví dụ khi tính lại màu giao diện theo hình
+     * nền. Mỗi lần như thế nó dựng lại hộp thoại xin ghi màn hình và báo cho app là bị từ chối. Người dùng thật không gặp chuyện
+     * này vì họ không đổi độ phân giải ngay trước khi bấm Bắt đầu, nên test phải đợi cho qua.
+     */
+    fun awaitSteadyDisplay() {
+        if (!restless) return
+        val quiet = QUIET_MS * patience.coerceAtMost(2)
+        var last = ""; var since = 0L
+        awaitTrue("cấu hình màn hình thôi đổi", 30) {
+            val now = SystemClock.elapsedRealtime()
+            configuration().let { if (it != last) { last = it; since = now } }
+            now - since > quiet
+        }
+        restless = false
+    }
+
+    /** Có số thứ tự tăng lên mỗi lần đổi, kể cả khi mọi giá trị khác vẫn như cũ. */
+    private fun configuration() = context.resources.configuration.toString()
+
+    /** Màn hình đang ở trước phủ kín [longSide] x [shortSide]; có máy ảo làm khung cửa sổ hụt một pixel. */
+    fun frontCovers(longSide: Int, shortSide: Int): Boolean = frontWindow()?.let { it.width() in longSide - 2..longSide && it.height() in shortSide - 2..shortSide } == true
+
     fun screenshot(): Bitmap? = automation.takeScreenshot()
+
+    /** Vì sao màn hình tắt hoặc bị khóa. */
+    fun whyDark(): String {
+        fun String.about(vararg names: String) = lines().map(String::trim).filter { line -> names.any { it in line } }.joinToString("; ") { it.take(120) }
+        return listOf(
+            shell("dumpsys power").about("mWakefulness=", "mLastSleepReason", "mLastGlobalSleepReason", "mStayOn=", "mIsPowered=", "mScreenOffTimeoutSetting", "lastUserActivityTime", "Screen off timeout"),
+            shell("dumpsys battery").about("powered", "level", "present", "status"),
+            "khóa màn hình: ${context.getSystemService(KeyguardManager::class.java).isKeyguardLocked}",
+            shell("logcat -d -v time -b events screen_toggled:V power_screen_state:V power_sleep_requested:V wm_sleep_token:V *:S").lines().takeLast(8).joinToString("; "),
+        ).joinToString("\n")
+    }
 
     // --- tìm và chạm ---
 
@@ -157,16 +206,25 @@ object Phone {
     }
 
     fun inShade(label: String): AccessibilityNodeInfo? =
-        nodes().firstOrNull { it.packageName == "com.android.systemui" && it.text?.toString().equals(label, ignoreCase = true) && !it.bounds.isEmpty }
+        nodes().firstOrNull { it.packageName == "com.android.systemui" && it.text?.toString().equals(label, ignoreCase = true) && it.isVisibleToUser && !it.bounds.isEmpty }
 
-    /** Kéo khay thông báo xuống rồi mở rộng thông báo của app: Android gập các thông báo im lặng lại, chưa cho thấy nút. */
+    /**
+     * Kéo khay thông báo xuống, mở rộng thông báo của app và cuộn tới nút của nó. Android gập các thông báo im lặng, có bản còn bỏ
+     * cả tên app, và xếp chúng ở cuối; màn hình nằm ngang thì chỉ đủ chỗ cho vài thông báo đầu.
+     */
     fun openNotification() {
-        val app = context.applicationInfo.loadLabel(context.packageManager).toString()
-        fun AccessibilityNodeInfo.isOurs() = generateSequence(this) { it.parent }.take(4).any { part -> tree(part).any { it.text?.startsWith(app) == true } }
+        val posted = context.getSystemService(NotificationManager::class.java)
         shell("cmd statusbar expand-notifications")
+        var down = true
         await("nút trong thông báo của app", 30) {
             inShade(FarmCommand.STOP.label) ?: null.also {
-                nodes().firstOrNull { it.viewIdResourceName == "android:id/expand_button" && !it.bounds.isEmpty && it.isOurs() }?.let(::tap)
+                val titles = posted.activeNotifications.map { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() }
+                val shade = nodes().filter { it.packageName == "com.android.systemui" }.toList()
+                val folded = shade.filter { AccessibilityNodeInfo.AccessibilityAction.ACTION_EXPAND in it.actionList && tree(it).any { part -> part.text?.toString() in titles } }
+                if (folded.none { it.performAction(AccessibilityNodeInfo.ACTION_EXPAND) }) {
+                    val list = shade.firstOrNull { it.viewIdResourceName == "com.android.systemui:id/notification_stack_scroller" }
+                    if (list?.performAction(if (down) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) != true) down = !down
+                }
                 SystemClock.sleep(1_000)
             }
         }
@@ -185,10 +243,22 @@ object Phone {
     fun frontPackage(): String? = automation.windows.firstOrNull { it.isFocused }?.root?.packageName?.toString()
 
     /** Mọi nút trên mọi cửa sổ, gồm cả hộp thoại hệ thống và cửa sổ nổi. */
-    fun nodes(): Sequence<AccessibilityNodeInfo> {
+    fun nodes(): Sequence<AccessibilityNodeInfo> = windowsNow().asSequence().mapNotNull { it.root }.flatMap(::tree)
+
+    private fun windowsNow(): List<AccessibilityWindowInfo> {
         // Hệ thống giữ lại bản cũ của cây giao diện, có khi cả sau lúc trang đã cuộn.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) automation.clearCache() else automation.serviceInfo = automation.serviceInfo
-        return automation.windows.asSequence().mapNotNull { it.root }.flatMap(::tree)
+        return automation.windows
+    }
+
+    /**
+     * Hệ thống đã đặt cửa sổ nổi đúng ở [area]. App biết chỗ của cửa sổ trước khi nó được vẽ ra; trong khoảng đó cú chạm vẫn
+     * rơi xuống ứng dụng bên dưới.
+     */
+    fun showsOverlayAt(area: RectPx): Boolean = windowsNow().any { window ->
+        val at = Rect().also(window::getBoundsInScreen)
+        val offs = listOf(at.left - area.left, at.top - area.top, at.right - area.right, at.bottom - area.bottom)
+        window.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && offs.all { abs(it) <= SAME_PLACE_PX }
     }
 
     private fun tree(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
@@ -298,4 +368,8 @@ object Phone {
         val root = window.root
         "${root?.packageName ?: window.title}: ${root?.let(::tree)?.mapNotNull { it.label }?.filter { it.isNotBlank() }?.take(25)?.joinToString("; ")}"
     }.take(1_500)
+
+    private const val SCREEN_ON_MS = 1_800_000
+    private const val QUIET_MS = 5_000L
+    private const val SAME_PLACE_PX = 8
 }

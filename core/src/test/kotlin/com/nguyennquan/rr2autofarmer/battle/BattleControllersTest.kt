@@ -1,7 +1,5 @@
 package com.nguyennquan.rr2autofarmer.battle
 
-import com.nguyennquan.rr2autofarmer.core.FrameSize
-import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.settings.FarmSettings
 import com.nguyennquan.rr2autofarmer.vision.BattleHud
@@ -10,15 +8,11 @@ import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.SlotState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.hypot
 
 class BattleControllersTest {
-    private val frame = FrameSize(1280, 720)
-
     private fun slot(i: Int, ready: Boolean, confidence: Float = 0.95f) =
         SlotState(i, RectPx(100 * i, 600, 100 * i + 80, 680), ready, confidence)
 
@@ -97,64 +91,6 @@ class BattleControllersTest {
         assertEquals(2, c.choose(hud(false, true, true), fighting = true, now = 7_000)?.index)
     }
 
-    // --- hero ---
-
-    @Test fun `the hero target stays inside the playfield and above the row of the revive popup`() {
-        for (size in listOf(FrameSize(1280, 720), FrameSize(2400, 1080), FrameSize(1920, 1080))) {
-            val c = HeroController(size)
-            repeat(40) {
-                val p = c.target(BattleHud(), it * 1_000L)
-                assertTrue("$size $p", p.x >= size.width * 0.12f && p.x <= size.width * 0.88f && p.y >= size.height * 0.12f && p.y <= size.height * 0.73f)
-            }
-        }
-    }
-
-    @Test fun `the hero is steered from where the user marked it`() {
-        val marked = PointPx(400f, 300f)
-        val p = HeroController(frame).target(BattleHud(heroPosition = marked), 0)
-        assertTrue("đi lên bên phải tính từ hero: $p", p.x > marked.x && p.y < marked.y)
-        assertEquals(frame.height * 0.30f, hypot(p.x - marked.x, p.y - marked.y), 1f)
-    }
-
-    @Test fun `a hero marked near the edge is still steered inside the screen`() {
-        for (marked in listOf(PointPx(10f, 10f), PointPx(1270f, 10f), PointPx(1270f, 710f))) {
-            val c = HeroController(frame)
-            repeat(40) {
-                val p = c.target(BattleHud(heroPosition = marked), it * 1_000L)
-                assertTrue("$marked $p", p.x in 40f..1240f && p.y in 40f..680f)
-            }
-        }
-    }
-
-    private val walking = BattleHud(motion = CameraMotion(-9f, 0f, 0.9f))
-    private val standing = BattleHud(motion = CameraMotion(0f, 0f, 0.9f))
-
-    @Test fun `the heading is kept while the hero advances`() {
-        val c = HeroController(frame)
-        val first = c.target(walking, 0)
-        for (i in 1..20) assertEquals(first, c.target(walking, i * 1_000L))
-        assertFalse(c.isStuck)
-    }
-
-    @Test fun `a hero that no longer advances tries other directions`() {
-        val c = HeroController(frame)
-        val first = c.target(standing, 0)
-        val later = (1..12).map { c.target(standing, it * 1_000L) }
-        assertTrue(c.isStuck)
-        assertNotEquals(first, later.last())
-        assertTrue("đã thử ${later.distinct().size} hướng", later.distinct().size >= 3)
-    }
-
-    @Test fun `the direction that worked is kept after being stuck`() {
-        val c = HeroController(frame)
-        var t = 0L
-        while (!c.isStuck) { c.target(standing, t); t += 500 }
-        repeat(4) { c.target(standing, t); t += 500 }
-        val good = c.target(standing, t)
-        repeat(10) { t += 500; assertEquals(good, c.target(walking, t)) }
-        assertFalse(c.isStuck)
-    }
-
     // --- theo dõi trận ---
 
     private fun monitor() = BattleMonitor(FarmSettings(maximumBattleSeconds = 60)).also { it.begin(1_000) }
@@ -192,7 +128,7 @@ class BattleControllersTest {
     }
 
     @Test fun `an unreadable clock or a moving background never counts as a hang`() {
-        for (hud in listOf(standing, walking.copy(timerSeconds = 169))) {
+        for (hud in listOf(BattleHud(), BattleHud(motion = CameraMotion(-9f, 0f, 0.9f), timerSeconds = 169))) {
             val m = monitor()
             for (t in 2_000L..60_000L step 1_000L) { m.onHud(hud, t); assertFalse("$hud $t", m.isFrozen(t)) }
         }

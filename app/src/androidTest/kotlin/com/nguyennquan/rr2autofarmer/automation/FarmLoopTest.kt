@@ -26,11 +26,12 @@ class FarmLoopTest {
         val wanted = Phone.argument("battles")?.toInt() ?: 12
         val from = rig.app.now()
         rig.playForReal { copy(maximumBattles = wanted, maximumConsecutiveLosses = 100) }
-        Simulator.start(Scene.LOADING) { putInt("offerEvery", 5) }
+        Simulator.start(Scene.LOADING) { putInt("offerEvery", 5); putInt("deadlyEvery", 4) }
         rig.markChests()
         val started = SystemClock.elapsedRealtime()
         rig.start()
-        awaitTrue("đánh đủ $wanted trận", wanted * 120) { rig.ui.engine.state in GameState.RESTING }
+        // Một vòng dài nhất: trận 80 giây, sáu rương mỗi rương 6 giây, ba đối thủ mỗi người 8 giây, tải và kết quả 15 giây.
+        awaitTrue("đánh đủ $wanted trận", wanted * 155) { rig.ui.engine.state in GameState.RESTING }
 
         val seen = Simulator.journal; val told = rig.ui.stats; val minutes = (SystemClock.elapsedRealtime() - started) / 60_000.0
         Evidence.write(
@@ -54,6 +55,7 @@ class FarmLoopTest {
         assertTrue("chỉ đánh đối thủ 0 đến 500: ${seen.attackedCups}", seen.attackedCups.all { it in 0..500 })
         assertEquals("không mở lại rương", 0, seen.reopenedChests)
         assertEquals(wanted, seen.battles)
+        assertEquals("trận nào hero không bị đánh gục thì phải tới được cổng thành", wanted - wanted / 4, seen.wins)
         assertEquals("số trận", seen.battles, told.battles); assertEquals("số trận thắng", seen.wins, told.wins); assertEquals("số trận thua", seen.losses, told.losses)
         assertEquals("số đối thủ", seen.opponents, told.searched); assertEquals("số rương", seen.chests, told.chestsOpened)
         assertEquals("ngọc tím hiện tại", seen.pearls, told.currentPearls); assertEquals("ngọc tím kiếm được", seen.pearls - Simulator.START_PEARLS, told.earnedPearls)
@@ -77,7 +79,7 @@ class FarmLoopTest {
     @Test fun aFallenHeroIsNeverRevivedWithGems() {
         Phone.resize(1920, 1080)
         rig.playForReal { copy(maximumBattles = 8, maximumConsecutiveLosses = 100) }
-        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(100)); putLong("loadingMs", 300); putFloat("roadLength", 1e9f); putFloat("damagePerSecond", 0.2f) }
+        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(100)); putLong("loadingMs", 300); putInt("tiles", Int.MAX_VALUE); putFloat("damagePerSecond", 0.2f) }
         rig.start()
         awaitTrue("đánh đủ 8 trận", 8 * 90) { rig.ui.engine.state in GameState.RESTING }
         val seen = Simulator.journal
@@ -85,6 +87,19 @@ class FarmLoopTest {
         assertEquals("${rig.ui.engine.message}", HaltCause.BATTLE_LIMIT, rig.ui.engine.cause)
         assertEquals("không được hồi sinh bằng đá quý", emptyList<String>(), seen.forbidden)
         assertEquals("số trận thua", seen.losses, rig.ui.stats.losses)
+    }
+
+    /**
+     * Game có hai kiểu điều khiển hero, người chơi chọn trong phần Tùy chọn của game. App kéo ngón tay theo cách đúng cho cả hai.
+     * Ở đây chỉ xét cú kéo thật có dẫn được hero hay không, nên trận dài hơn; kịp giờ hay không thì HeroOnTheRoadTest đã xét.
+     */
+    @Test fun theGateIsReachedWithTheStickControlsToo() {
+        rig.playForReal { copy(maximumBattles = 1) }
+        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(100)); putBoolean("stick", true); putLong("battleMs", 150_000); putInt("chests", 0) }
+        rig.start()
+        awaitTrue("đánh xong trận", 240) { rig.ui.engine.state in GameState.RESTING }
+        assertEquals(HaltCause.BATTLE_LIMIT, rig.ui.engine.cause)
+        assertEquals("số trận thắng", 1, Simulator.journal.wins)
     }
 
     @Test fun dryRunLooksButNeverTouches() {

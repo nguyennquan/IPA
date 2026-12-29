@@ -73,7 +73,7 @@ jobs:
           fi
 
       - name: Unit test
-        run: scripts/ci/gradle.sh unit-test :core:test :vision:test
+        run: scripts/ci/gradle.sh unit-test :core:test :vision:test :simulator:testDebugUnitTest
 
       - name: Integration test với game mô phỏng
         run: scripts/ci/gradle.sh integration-test :core:integrationTest :vision:integrationTest

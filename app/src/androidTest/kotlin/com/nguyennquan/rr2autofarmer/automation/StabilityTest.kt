@@ -70,56 +70,62 @@ class StabilityTest {
         rig.start()
 
         // App chỉ mở lại game tối đa 3 lần mỗi giờ, nên 6 sự cố dưới đây chỉ có 3 lần khiến game rời màn hình.
-        val spacing = minutes * 60_000L / (TROUBLES + 1)
+        val spacing = minutes * 60_000L / (TROUBLES + 1); val limit = (minutes + 3) * 60_000L
         val troubles = ArrayList<String>(); var nextTrouble = started + spacing; var nextSample = started + 60_000
         var threadsBefore = emptyMap<String, Int>()
-        while (rig.ui.engine.state !in GameState.RESTING) {
+        while (rig.ui.engine.state !in GameState.RESTING && SystemClock.elapsedRealtime() - started < limit) {
             val now = SystemClock.elapsedRealtime()
-            assertTrue("phiên phải tự dừng đúng giờ", now - started < (minutes + 3) * 60_000L)
             if (now >= nextSample) { measure(started); nextSample += 30_000; if (samples.size == 1) threadsBefore = threadNames() }
             rig.ui.engine.recognitionMs?.let(looks::add)
             if (now >= nextTrouble && troubles.size < TROUBLES) { troubles += "phút ${(now - started) / 60_000} ${disturb(troubles.size)}"; nextTrouble += spacing }
             SystemClock.sleep(500)
         }
+        // Phiên hỏng giữa chừng thì số đo tới lúc đó càng cần, nên ghi lại trước rồi mới xét.
         val told = rig.ui.stats
-        val ending = "Chạy ${(SystemClock.elapsedRealtime() - started) / 60_000} phút, kết thúc vì ${rig.ui.engine.cause} ${rig.ui.engine.message}\n" +
-            "${told.battles} trận, ${told.loops} vòng, ${told.recoveries} lần khôi phục, ${told.recognitionErrors} lỗi nhận diện\n" +
+        val ending = "Chạy ${(SystemClock.elapsedRealtime() - started) / 60_000} phút, kết thúc ở ${rig.ui.engine.state} vì ${rig.ui.engine.cause} ${rig.ui.engine.message}\n" +
+            "${told.battles} trận, ${told.wins} thắng, ${told.chestsOpened} rương, ${told.earnedPearls} ngọc tím, ${told.loops} vòng, ${told.recoveries} lần khôi phục, ${told.recognitionErrors} lỗi nhận diện\n" +
             "Sự cố được chen vào: ${troubles.joinToString()}"
-        assertTrue("dừng quá sớm nên chưa đủ mẫu đo. $ending", samples.size >= 8)
-        // Phần tư đầu là lúc các nhóm luồng và bộ nhớ đệm còn đang đầy dần; sau đó mà vẫn tăng đều mới là rò rỉ.
-        val quarter = samples.size / 4; val early = samples.drop(quarter).take(quarter); val late = samples.takeLast(quarter)
-        fun List<Sample>.middle(value: (Sample) -> Double) = map(value).sorted()[size / 2]
-        fun growth(value: (Sample) -> Double) = late.middle(value) - early.middle(value)
         Evidence.write(
             "do-on-dinh.csv",
             "giay,tong_mb,java_mb,native_mb,luong,file_mo,cpu_phan_tram,tran\n" +
                 samples.joinToString("\n") { "${it.second},${"%.1f,%.1f,%.1f".format(java.util.Locale.ROOT, it.totalMb, it.javaMb, it.nativeMb)},${it.threads},${it.files},${"%.0f".format(java.util.Locale.ROOT, it.cpuPercent)},${it.battles}" },
         )
-        fun change(what: String, unit: String = " MB", value: (Sample) -> Double) = "$what ${"%+.1f".format(growth(value))}$unit"
-        val changes = listOf(
-            change("tổng") { it.totalMb }, change("Java") { it.javaMb }, change("native") { it.nativeMb },
-            change("luồng", "") { it.threads.toDouble() }, change("file mở", "") { it.files.toDouble() },
-        )
-        val kinds = samples.first().kinds.keys.joinToString { kind -> "$kind ${"%.0f → %.0f".format(early.middle { it.kinds[kind] ?: 0.0 }, late.middle { it.kinds[kind] ?: 0.0 })}" }
-        val course = samples.filterIndexed { i, _ -> i % 4 == 0 }.joinToString { "phút ${it.second / 60}: ${it.threads} luồng, ${"%.0f".format(it.totalMb)} MB, ${it.battles} trận" }
-        val newThreads = threadNames().mapNotNull { (name, count) -> (count - (threadsBefore[name] ?: 0)).takeIf { it > 0 }?.let { "$name +$it" } }
-        val sorted = looks.sorted()
-        Evidence.write(
-            "do-on-dinh.txt",
-            "$ending\nPhần tư cuối so với phần tư thứ hai: ${changes.joinToString()}\n" +
-                "CPU trung bình ${"%.0f".format(samples.drop(1).map { it.cpuPercent }.average())}% của một nhân; bộ nhớ cao nhất ${"%.0f".format(samples.maxOf { it.totalMb })} MB\n" +
-                "Một lượt nhận diện: trung vị ${sorted.getOrNull(sorted.size / 2)} ms, 90% dưới ${sorted.getOrNull(sorted.size * 9 / 10)} ms, lâu nhất ${sorted.lastOrNull()} ms\n" +
-                "Bộ nhớ theo loại, phần tư thứ hai → cuối (MB): $kinds\n" +
-                "Diễn biến: $course\n" +
-                "Luồng có thêm so với phút đầu: ${newThreads.joinToString().ifEmpty { "không" }}\n" +
-                "Luồng không tên: ${unnamedThreads().entries.joinToString { (what, count) -> "$count x $what" }.ifEmpty { "không" }}",
-        )
+        Evidence.write("do-on-dinh.txt", "$ending\n${report(threadsBefore)}")
+
         assertEquals("${rig.ui.engine.message}", HaltCause.TIME_LIMIT, rig.ui.engine.cause)
+        assertTrue("dừng quá sớm nên chưa đủ mẫu đo. $ending", samples.size >= 8)
         assertEquals(emptyList<String>(), Simulator.journal.forbidden)
         val stuck = samples.zipWithNext().runningFold(0L) { idle, (a, b) -> if (b.battles == a.battles) idle + b.second - a.second else 0 }.max()
         assertTrue("có lúc $stuck giây không xong trận nào", stuck < 300)
         assertTrue("bộ nhớ native tăng ${growth { it.nativeMb }} MB", growth { it.nativeMb } < 25); assertTrue("bộ nhớ Java tăng ${growth { it.javaMb }} MB", growth { it.javaMb } < 25)
         assertTrue("số luồng tăng", growth { it.threads.toDouble() } < 8); assertTrue("số file mở tăng", growth { it.files.toDouble() } < 20)
+    }
+
+    /** Phần tư đầu là lúc các nhóm luồng và bộ nhớ đệm còn đang đầy dần; sau đó mà vẫn tăng đều mới là rò rỉ. */
+    private val early get() = samples.drop(samples.size / 4).take(samples.size / 4)
+    private val late get() = samples.takeLast(samples.size / 4)
+
+    private fun List<Sample>.middle(value: (Sample) -> Double) = map(value).sorted().getOrElse(size / 2) { Double.NaN }
+
+    private fun growth(value: (Sample) -> Double) = late.middle(value) - early.middle(value)
+
+    private fun report(threadsBefore: Map<String, Int>): String {
+        fun change(what: String, unit: String = " MB", value: (Sample) -> Double) = "$what ${"%+.1f".format(growth(value))}$unit"
+        val changes = listOf(
+            change("tổng") { it.totalMb }, change("Java") { it.javaMb }, change("native") { it.nativeMb },
+            change("luồng", "") { it.threads.toDouble() }, change("file mở", "") { it.files.toDouble() },
+        )
+        val kinds = samples.firstOrNull()?.kinds.orEmpty().keys.joinToString { kind -> "$kind ${"%.0f → %.0f".format(early.middle { it.kinds[kind] ?: 0.0 }, late.middle { it.kinds[kind] ?: 0.0 })}" }
+        val course = samples.filterIndexed { i, _ -> i % 4 == 0 }.joinToString { "phút ${it.second / 60}: ${it.threads} luồng, ${"%.0f".format(it.totalMb)} MB, ${it.battles} trận" }
+        val newThreads = threadNames().mapNotNull { (name, count) -> (count - (threadsBefore[name] ?: 0)).takeIf { it > 0 }?.let { "$name +$it" } }
+        val sorted = looks.sorted()
+        return "Phần tư cuối so với phần tư thứ hai: ${changes.joinToString()}\n" +
+            "CPU trung bình ${"%.0f".format(samples.drop(1).map { it.cpuPercent }.average())}% của một nhân; bộ nhớ cao nhất ${"%.0f".format(samples.maxOfOrNull { it.totalMb } ?: Double.NaN)} MB\n" +
+            "Một lượt nhận diện: trung vị ${sorted.getOrNull(sorted.size / 2)} ms, 90% dưới ${sorted.getOrNull(sorted.size * 9 / 10)} ms, lâu nhất ${sorted.lastOrNull()} ms\n" +
+            "Bộ nhớ theo loại, phần tư thứ hai → cuối (MB): $kinds\n" +
+            "Diễn biến: $course\n" +
+            "Luồng có thêm so với phút đầu: ${newThreads.joinToString().ifEmpty { "không" }}\n" +
+            "Luồng không tên: ${unnamedThreads().entries.joinToString { (what, count) -> "$count x $what" }.ifEmpty { "không" }}"
     }
 
     private companion object {
