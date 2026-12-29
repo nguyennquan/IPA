@@ -15,10 +15,10 @@ class RealDisplay(context: Context) {
 
     /** Cả màn hình trừ những dải bị camera hay tai thỏ khoét mất. Android 9 trở xuống không cho app nền hỏi điều này. */
     val clearArea: RectPx get() {
-        val whole = size
-        val cut = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) display.cutout else null
-        if (cut == null) return RectPx(0, 0, whole.width, whole.height)
-        return RectPx(cut.safeInsetLeft, cut.safeInsetTop, whole.width - cut.safeInsetRight, whole.height - cut.safeInsetBottom)
+        val whole = size.let { RectPx(0, 0, it.width, it.height) }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return whole
+        val cut = display.cutout ?: return whole
+        return RectPx(cut.safeInsetLeft, cut.safeInsetTop, whole.right - cut.safeInsetRight, whole.bottom - cut.safeInsetBottom)
     }
 
     private val display: Display get() = displays.getDisplay(Display.DEFAULT_DISPLAY)
