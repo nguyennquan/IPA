@@ -2,12 +2,13 @@ package com.nguyennquan.rr2autofarmer.capture
 
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.RunMode
+import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
 import com.nguyennquan.rr2autofarmer.testing.Phone
 import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.awaitTrue
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
-import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -15,6 +16,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.opencv.android.Utils
+import org.opencv.core.Mat
+import org.opencv.core.Size
+import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
 
 /** Xin quyền ghi màn hình, vẫn thấy đúng game khi máy xoay hoặc đổi độ phân giải, và trả quyền khi xong. */
@@ -48,7 +53,7 @@ class CaptureTest {
         repeat(3) {
             for (upright in listOf(true, false)) {
                 Phone.hold(upright)
-                awaitLook("khung hình ${if (upright) "dọc" else "ngang"}")
+                awaitTruePicture(if (upright) "dọc" else "ngang")
             }
         }
         Phone.open(Simulator.PACKAGE)
@@ -60,17 +65,54 @@ class CaptureTest {
     }
 
     /** Thấy khung hình thôi chưa đủ: hình trong đó phải đúng chỗ và đúng tỷ lệ thì mới nhận ra được game. */
-    private fun awaitCastle() = awaitLook("lâu đài") { it.screen == ScreenKind.MAIN_MENU }
-
-    /** Một lượt nhìn mới, cùng hình dạng với màn hình lúc này. */
-    private fun awaitLook(what: String, check: (ScreenObservation) -> Boolean = { true }) {
+    private fun awaitCastle() {
         val since = rig.app.now()
-        awaitTrue("$what trên màn hình ${Phone.size}", 30) {
+        awaitTrue("lâu đài trên màn hình ${Phone.size}", 30) {
             val seen = rig.ui.probe?.observation ?: return@awaitTrue false
-            val screen = Phone.size
-            seen.timeMs > since && abs(seen.size.width.toFloat() / seen.size.height - screen.width.toFloat() / screen.height) < 0.01f && check(seen)
+            seen.timeMs > since && isShapedLikeTheScreen(seen.size) && seen.screen == ScreenKind.MAIN_MENU
         }
     }
+
+    /**
+     * Khung hình app đang giữ phải giống ảnh do chính hệ thống chụp. Không nhờ bộ nhận diện được, vì nó chỉ nhìn khi game ở trước
+     * mà game thì luôn nằm ngang.
+     */
+    private fun awaitTruePicture(held: String) {
+        var likeness = 0.0
+        try {
+            awaitTrue("khung hình khi cầm $held", 30) { likeness().also { likeness = it } > SAME_PICTURE }
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}\nGiống ảnh chụp của hệ thống ${"%.3f".format(likeness)}, khung hình ${rig.app.capture.geometry.value}", e)
+        }
+    }
+
+    /** 1 là giống hệt; 0 khi khác hình dạng, hoặc khi chưa có ảnh để so. */
+    private fun likeness(): Double {
+        val shot = Phone.screenshot() ?: return 0.0
+        val rgba = Mat(); val expected = Mat(); val seen = Mat(); val result = Mat()
+        try {
+            val size = runBlocking { rig.app.capture.withFrame(rig.app.now()) { shrink(it.rgb, Imgproc.COLOR_RGB2GRAY, seen); it.size } }
+            if (size == null || !isShapedLikeTheScreen(size)) return 0.0
+            Utils.bitmapToMat(shot, rgba)
+            shrink(rgba, Imgproc.COLOR_RGBA2GRAY, expected)
+            Imgproc.matchTemplate(seen, expected, result, Imgproc.TM_CCOEFF_NORMED)
+            return result.get(0, 0)[0]
+        } finally {
+            shot.recycle()
+            for (picture in listOf(rgba, expected, seen, result)) picture.release()
+        }
+    }
+
+    /** Đủ nhỏ để không còn phụ thuộc cách hệ thống làm mịn chữ khi thu nhỏ màn hình. */
+    private fun shrink(picture: Mat, toGray: Int, into: Mat) {
+        val upright = picture.rows() > picture.cols()
+        val gray = Mat()
+        Imgproc.cvtColor(picture, gray, toGray)
+        Imgproc.resize(gray, into, if (upright) Size(90.0, 160.0) else Size(160.0, 90.0), 0.0, 0.0, Imgproc.INTER_AREA)
+        gray.release()
+    }
+
+    private fun isShapedLikeTheScreen(size: FrameSize): Boolean = Phone.size.let { abs(size.width.toFloat() / size.height - it.width.toFloat() / it.height) < 0.01f }
 
     @Test fun closingGivesTheCaptureBack() {
         rig.start(FarmCommand.PROBE)
@@ -79,5 +121,10 @@ class CaptureTest {
         rig.run(FarmCommand.CLOSE)
         awaitTrue("hệ thống không còn ghi cho app") { Phone.context.packageName !in Phone.shell("dumpsys media_projection") }
         awaitTrue("dịch vụ chạy nền đã tắt") { "FarmForegroundService" !in Phone.shell("dumpsys activity services ${Phone.context.packageName}") }
+    }
+
+    private companion object {
+        /** Đồng hồ và hoạt cảnh khiến hai ảnh chụp cách nhau một chút không bao giờ giống hệt. */
+        const val SAME_PICTURE = 0.95
     }
 }

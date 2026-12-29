@@ -19,6 +19,8 @@ data class DeviceStatus(
     val online: Boolean,
     /** Màn hình chính của máy đang ở trước, tức là game đã tự đóng hoặc người dùng về Home. */
     val homeInForeground: Boolean = false,
+    /** Thứ đang che game, viết để người dùng đọc: nhiều máy có bảng tiện ích hoặc cảnh báo tự mở đè lên game. */
+    val inFront: String? = null,
 )
 
 enum class HaltCause {

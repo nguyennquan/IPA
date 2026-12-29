@@ -181,7 +181,10 @@ class AutomationEngine(
         when (verdict) {
             DeviceVerdict.Ok -> Unit
             DeviceVerdict.Relaunch -> return reopenGame()
-            is DeviceVerdict.Pause -> return halt(verdict.cause, verdict.cause.label, resumable = true)
+            is DeviceVerdict.Pause -> {
+                val covering = session.device.inFront.takeIf { verdict.cause == HaltCause.GAME_NOT_FOREGROUND }
+                return halt(verdict.cause, listOfNotNull(verdict.cause.label, covering).joinToString(": "), resumable = true)
+            }
             is DeviceVerdict.Stop -> return halt(verdict.cause, verdict.cause.label, resumable = false)
         }
         val handler = handlers.getValue(current)

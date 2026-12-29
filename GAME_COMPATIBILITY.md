@@ -95,7 +95,23 @@ Mức chắc chắn: **File**. Riêng công thức cỡ chữ và tỷ lệ phó
 | Thời gian một trận | Theo số ô đường: 13 ô 80 giây, 15 ô 90, 17 ô 102, 19 ô 114, 21 ô 126, 23 ô 138, 25 ô 150 |
 | Ô quân và ô phép | Có cờ khiến ô vẫn được dùng khi ngón tay trượt ra ngoài. App rút tay khỏi ô thì quân hoặc phép đó có thể vẫn được dùng; hai loại này không tốn đá quý |
 
-Vì vậy app dẫn hero bằng cách đặt ngón tay xuống cạnh hero rồi **kéo ra** theo hướng lên bên phải 40° và giữ ở đó. Cách này đúng cho cả hai kiểu điều khiển nên bạn không phải đổi Tùy chọn của game. Nếu hướng đọc được từ file mà sai, app thấy mặt đất không trôi thì thử lần lượt các hướng khác.
+Vì vậy app dẫn hero bằng cách đặt ngón tay xuống cạnh hero rồi **kéo ra** theo hướng lên bên phải 40° và giữ ở đó. Cách này đúng cho cả hai kiểu điều khiển nên bạn không phải đổi Tùy chọn của game. Nếu hướng đọc được từ file mà sai, app thấy mặt đất không trôi thì thử lần lượt các hướng khác. Cách dò này chỉ bù được sai lệch vừa phải, xem [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+## Khởi động và đăng nhập
+
+Đọc từ phần native và phần Java của game. Mức chắc chắn: **File**, và khớp với những gì thấy khi chạy thật.
+
+| Bước | Điều game làm |
+|---|---|
+| Lấy danh sách máy chủ | Tải từ `serverlists.rr2-cloud.net` bằng HTTP thường, thử tối đa ba lần. Không được thì dùng máy chủ mặc định `rr2-live-1-alb.rr2-cloud.net` qua HTTPS |
+| Xin giấy đăng nhập | Hỏi Google Sign-In của Google Play services để lấy một ID token |
+| Có token | Gửi yêu cầu đăng nhập tới máy chủ |
+| Không có token | Chờ 15 giây rồi báo "Cannot connect to server", **không gửi gì** tới máy chủ của game |
+| Bấm "Take me back!" | "Could not establish connection" khoảng 14 giây, "Connecting…" khoảng 24 giây, rồi hộp thoại hiện lại |
+
+Vì vậy bản 12.11.0 trên Android **không vào được bằng tài khoản khách**. Bảng ngôn ngữ có dòng "KHÔNG ĐĂNG NHẬP", nhưng trong code chạy trên Android không có đường nào tới yêu cầu đăng nhập mà thiếu token của Google. Muốn đi tiếp phải có một tài khoản Google trên máy có Google Play services thật.
+
+Thông báo lỗi của game dễ gây hiểu nhầm: nó nói về mạng cả khi thứ còn thiếu là đăng nhập. Trong máy ảo, máy chủ mặc định trả lời được (HTTP 303, chứng chỉ hợp lệ) mà game vẫn không mở một kết nối nào tới nó.
 
 ## App dựa vào điều gì của game
 
@@ -111,12 +127,12 @@ Ngôn ngữ khác tiếng Anh và tiếng Việt chưa được hỗ trợ. Hãy
 
 ## Đã thấy khi chạy thật
 
-Trong máy ảo Android 13 x86_64 có dịch lệnh ARM64 (chi tiết ở [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md)):
+Trong hai máy ảo x86_64 có dịch lệnh ARM64: một máy Android 13 và emulator Android 14 chính thức của Google. Chi tiết ở [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md).
 
 - Cài đủ bốn APK, `primaryCpuAbi=arm64-v8a`, phiên bản khớp.
-- Game khởi động không crash ở 1280x720, 1920x1080 và 2400x1080, vẽ được màn hình mở đầu, hiện số phiên bản 12.11.0.
-- Game dừng ở bước kết nối máy chủ, vì mạng của môi trường kiểm thử chặn các máy chủ của game.
-- Khi mất kết nối, game hiện hộp thoại có một nút và không tự kết nối lại; phải bấm nút đó.
+- Game khởi động được ở 1280x720, 1920x1080 và 2400x1080, vẽ được màn hình mở đầu, hiện số phiên bản 12.11.0.
+- Game dừng ở bước đăng nhập, như mục "Khởi động và đăng nhập" ở trên mô tả.
+- Khi không vào được, game hiện hộp thoại có một nút và không tự thử lại; phải bấm nút đó. App đã nhận ra hộp thoại này và bấm đúng nút, game phản ứng.
 
 Mọi màn hình sau bước đăng nhập **chưa được nhìn thấy**.
 

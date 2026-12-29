@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Path
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import com.nguyennquan.rr2autofarmer.automation.GestureResult
 import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
@@ -51,14 +52,19 @@ class AccessibilityGestureService : AccessibilityService() {
         packages[event.windowId] = name.toString()
     }
 
+    /** Cửa sổ của gói [packageName]. [isApp] sai khi đó là cửa sổ của hệ thống, như thanh thông báo hay một cảnh báo. */
+    class Front(val packageName: String, val isApp: Boolean)
+
     /**
-     * Gói của cửa sổ đang nhận phím, tức là ứng dụng người dùng đang dùng. Khi kéo thanh thông báo xuống thì đó là
-     * giao diện hệ thống chứ không còn là game. Có thể mất thời gian ở lần đầu gặp một cửa sổ nên đừng gọi từ main thread.
+     * Cửa sổ đang nhận phím, tức là thứ người dùng đang dùng. Khi kéo thanh thông báo xuống thì đó là giao diện hệ thống chứ
+     * không còn là game. `null` khi hệ thống chưa biết, như lúc vừa chuyển ứng dụng. Có thể mất thời gian ở lần đầu gặp một
+     * cửa sổ nên đừng gọi từ main thread.
      */
-    fun foregroundPackage(): String? {
+    fun front(): Front? {
         val window = windows.firstOrNull { it.isFocused } ?: return null
         // Hỏi cửa sổ phải chờ ứng dụng kia trả lời, nên ưu tiên tên gói đã biết từ sự kiện.
-        return packages[window.id] ?: window.root?.packageName?.toString()?.also { packages[window.id] = it }
+        val name = packages[window.id] ?: window.root?.packageName?.toString()?.also { packages[window.id] = it } ?: return null
+        return Front(name, window.type == AccessibilityWindowInfo.TYPE_APPLICATION)
     }
 
     /**

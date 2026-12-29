@@ -26,12 +26,15 @@ class AndroidDeviceMonitor(private val context: Context, private val capture: Sc
 
     override fun status(): DeviceStatus {
         val service = AccessibilityGestureService.connected.value
-        val front = service?.foregroundPackage()
-        val battery = battery()
+        val front = service?.front()
+        val inGame = front?.packageName == game.packageName
+        val atHome = front != null && front.packageName == homePackage()
+        // Thứ đang che game có thể chính là cảnh báo pin yếu của hệ thống. Dùng mức pin cũ lúc đó thì app nói sai lý do dừng.
+        val battery = battery(maxAgeMs = if (inGame) BATTERY_EVERY_MS else 0)
         return DeviceStatus(
             accessibilityReady = service != null,
             captureReady = capture.geometry.value != null,
-            gameInForeground = front == game.packageName,
+            gameInForeground = inGame,
             gameInstalled = game.isInstalled,
             batteryPercent = battery.percent,
             charging = battery.pluggedIn,
@@ -39,13 +42,21 @@ class AndroidDeviceMonitor(private val context: Context, private val capture: Sc
             screenOn = power.isInteractive,
             locked = keyguard.isKeyguardLocked,
             online = isOnline(),
-            homeInForeground = front != null && front == homePackage(),
+            homeInForeground = atHome,
+            // Không ghi tên ứng dụng người dùng tự mở: nhật ký có thể được gửi cho người khác xem.
+            inFront = when {
+                inGame -> null
+                front == null -> "hệ thống chưa cho biết đang mở gì"
+                atHome -> "đang ở màn hình chính của máy"
+                front.isApp -> "một ứng dụng khác đang mở"
+                else -> "${front.packageName} đang che"
+            },
         )
     }
 
-    fun battery(): Battery {
+    fun battery(maxAgeMs: Long = BATTERY_EVERY_MS): Battery {
         val now = SystemClock.elapsedRealtime()
-        lastBattery?.let { (known, at) -> if (now - at < BATTERY_EVERY_MS) return known }
+        lastBattery?.let { (known, at) -> if (now - at < maxAgeMs) return known }
         val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         fun read(name: String, missing: Int) = sticky?.getIntExtra(name, missing) ?: missing
         val fresh = Battery.read(

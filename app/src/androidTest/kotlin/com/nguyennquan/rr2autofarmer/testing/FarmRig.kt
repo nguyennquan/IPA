@@ -10,6 +10,7 @@ import com.nguyennquan.rr2autofarmer.automation.RunMode
 import com.nguyennquan.rr2autofarmer.automation.SessionUi
 import com.nguyennquan.rr2autofarmer.calibration.CalibrationRegion
 import com.nguyennquan.rr2autofarmer.core.FrameSize
+import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.settings.DefenseMetric
 import com.nguyennquan.rr2autofarmer.settings.FarmSettings
 import kotlinx.coroutines.flow.first
@@ -25,6 +26,7 @@ fun AppContainer.situation(): String = runCatching {
     val ui = sessions.ui.value; val engine = ui.engine; val game = Simulator.journal; val now = now()
     val lines = runBlocking { log.latest(15).first() }.reversed().joinToString("\n") { "  ${(it.timeMs - now) / 1_000} giây [${it.state}] ${it.message}" }
     "App: ${ui.mode}, ${engine.state}, ${engine.cause}, ${engine.message}, thấy ${ui.probe?.observation?.screen ?: engine.screen}, một lượt nhận diện ${engine.recognitionMs ?: ui.probe?.tookMs} ms\n" +
+        "Cửa sổ nổi: app nói ở ${overlay.hiddenAreas()}, hệ thống thấy ${Phone.topWindows()}; phải thấy ${ui.probe?.observation?.mustSee}; màn hình dùng được ${RealDisplay(Phone.context).clearArea}\n" +
         "Trình mô phỏng: ${game.scene}, ${game.touches} chạm, ${game.missed} trượt, ${game.opponents} đối thủ, ${game.battles} trận\nNhật ký:\n$lines"
 }.getOrElse { "Không hỏi được tình trạng: $it" }
 
@@ -103,6 +105,16 @@ class FarmRig : TestRule {
         if (mustAsk) Phone.answerCapture(allow = true)
         val mode = if (command == FarmCommand.PROBE) RunMode.PROBE else RunMode.FARM
         awaitTrue("phiên bắt đầu", 30) { ui.mode == mode && (mode == RunMode.PROBE || ui.engine.state != GameState.IDLE) }
+    }
+
+    /** Kiểm tra nhận diện ở cỡ màn hình khác. Phải là phiên mới, vì nơi ghi hình được chọn cỡ lúc bắt đầu phiên. */
+    fun probeAt(long: Int, short: Int, beforeStart: () -> Unit = {}) {
+        run(FarmCommand.CLOSE)
+        awaitTrue("phiên trước kết thúc", 20) { app.capture.geometry.value == null }
+        Phone.resize(long, short)
+        awaitTrue("cửa sổ trò chơi phủ kín $long x $short", 20) { Phone.frontCovers(long, short) }
+        beforeStart()
+        start(FarmCommand.PROBE)
     }
 
     fun awaitPause(cause: HaltCause, seconds: Int = 30) {

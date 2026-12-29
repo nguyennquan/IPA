@@ -49,6 +49,8 @@ Nguyên tắc xuyên suốt: **nhận diện chỉ mô tả, quyết định ch�
 5. Kiểm tra lại tình trạng máy ngay trước khi gửi cử chỉ.
 6. Đặt ngón tay xuống, giữ yên, rồi nhìn lại bằng một khung hình mới (`ScreenObserver.stillThere`). Chỗ định chạm không đổi thì nhấc tay tại chỗ. Đã đổi thì trượt ra ngoài mới nhấc, và game không tính là đã bấm.
 
+Khi game không còn ở trước, app chờ tối đa hai giây rồi mới tạm dừng, vì Android có lúc chưa biết cửa sổ nào ở trước. Trong hai giây đó không có cú chạm nào. Lý do tạm dừng ghi rõ thứ gì đang che game, và mức pin được đọc lại ngay lúc đó: thứ đang che có thể chính là cảnh báo pin yếu của hệ thống, khi ấy lý do đúng phải là pin.
+
 Lệnh Tạm dừng, Dừng cắt ngang bước đang chạy. Dừng khẩn cấp hủy cử chỉ trước, dừng vòng lặp sau. Ngón tay đã đặt xuống luôn được nhấc lên, kể cả khi bước bị cắt ngang.
 
 ## Máy trạng thái
@@ -129,7 +131,7 @@ Bốn thiết lập `AllowPremiumCurrencySpending`, `AllowPaidChest`, `AllowPaid
 Game không có auto battle, và app không có bản đồ. Điều app biết, đọc từ mã của game, là camera luôn giữ hero ở giữa màn hình và xoay sao cho đường tới cổng thành chạy chếch lên bên phải. Chi tiết nằm ở mục "Trận đấu" của [GAME_COMPATIBILITY.md](GAME_COMPATIBILITY.md).
 
 - **Một hướng chính.** `HeroController` giữ hướng 40° và để tường hai bên đường nắn hero ở các khúc cua.
-- **Nền trôi là phản hồi.** `CameraMotionEstimator` đo mặt đất dịch bao xa giữa hai lần nhìn. Trên máy chậm hero có thể đi xa quá tầm đo; khi gần như cả khung hình đã là cảnh khác thì vẫn tính là đang đi.
+- **Mặt đất là phản hồi.** Hero luôn ở giữa màn hình và quân lính đi cùng hero, nên thứ nổi bật nhất trong ảnh gần như đứng yên kể cả khi cả đội đang chạy. Vì vậy `CameraMotionEstimator` hỏi câu khác: phần mặt đất có hoa văn còn **y nguyên tại chỗ** hay không. Từ 15% trở lên là hero đang đứng. Hoa văn mặt đất lặp lại theo từng ô đường, nên phải y nguyên so với cả hai ảnh trước đó mới tính. Quãng trôi chỉ được đo khi hai ảnh cách nhau không quá 0,7 giây.
 - **Hướng chính phải tự chứng tỏ.** Đầu trận mà hero không rời được chỗ xuất phát thì app thử ngay các hướng khác, và hướng nào thật sự dẫn hero đi được sẽ thay cho hướng chính. Đã chứng tỏ rồi thì app kiên nhẫn hơn, vì hero đứng lại thường là đang phá vật chắn.
 - **Quân và phép.** `TroopController` và `SpellController` chỉ chọn ô đang sáng và giãn dần nhịp nhấn khi ô không phản ứng. Phép được giữ lại cho lúc đang đánh: máu hero tụt, hoặc hero bị chặn lại.
 - **Mỗi nhịp là một cử chỉ.** Một ngón đặt xuống cạnh hero, kéo ra xa rồi giữ ở đó; thêm nhiều nhất một ngón nhấn ô phép hoặc ô quân, ưu tiên phép. Cú kéo đúng cho cả hai kiểu điều khiển của game: "Cổ điển" đi về phía ngón tay, "Cần" đi theo hướng kéo. Máy nhìn càng chậm thì ngón tay giữ càng lâu, để hero không đứng chờ giữa hai nhịp.
@@ -140,9 +142,19 @@ Game không có auto battle, và app không có bản đồ. Điều app biết,
 - Nơi ghi hình được tạo một lần cho cả phiên, luôn nằm ngang như game, dù người dùng thường bấm Bắt đầu lúc máy còn đứng dọc. Trước đây nơi ghi đổi cỡ theo màn hình, và trên emulator Android 14 app không nhận ra game nữa sau khi máy xoay.
 - `CaptureGeometry` tính phần nào của ảnh là màn hình lúc này (Android giữ đúng tỷ lệ và đặt vào giữa), và đổi tọa độ khung hình sang tọa độ màn hình.
 - `FarmForegroundService` có kiểu `mediaProjection`. Mỗi lần bắt đầu cần một lần đồng ý mới của người dùng.
-- `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước. Chỗ nằm ban đầu ở giữa mép trái, giữa thanh tài nguyên và các ô quân của game.
-- Khi không nhận ra màn hình, không đọc được số hoặc giá, và khi trận bắt đầu, engine gọi `ScreenObserver.clearView()` để cửa sổ nổi thu nhỏ và về chỗ ban đầu, rồi mới nhìn lại và mới tính là lỗi. Người dùng vừa chạm vào cửa sổ thì nó đứng yên thêm 8 giây.
+- `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước. Chỗ nằm ban đầu ở giữa mép trái, giữa thanh tài nguyên và các ô quân của game, bên trong phần màn hình không bị camera khoét mất.
+- Khi không nhận ra màn hình, không đọc được số hoặc giá, và khi trận bắt đầu, engine gọi `ScreenObserver.clearView()` để cửa sổ nổi thu nhỏ và về chỗ ban đầu, rồi mới nhìn lại và mới tính là lỗi. Nếu biết chắc cửa sổ đang che thứ gì, như một cái rương đã khoanh vùng (`ScreenObservation.mustSee`), app đưa vùng đó vào `clearView` để cửa sổ sang chỗ gần nhất không che nó. Người dùng vừa chạm vào cửa sổ thì nó đứng yên thêm 8 giây.
+- App phải biết chính xác cửa sổ nằm đâu, vì chữ nằm dưới cửa sổ bị bỏ qua. Từ Android 11, cửa sổ xin hệ thống đừng tự nhường chỗ cho thanh nào (`fitInsetsTypes = 0`), nên nó nằm đúng tọa độ đã xin và app dùng thẳng tọa độ đó. Không hỏi lại `View`: khi cửa sổ vừa hiện đã phải dời, Android 13 trở lên có lúc gửi muộn vị trí cũ và không sửa lại.
+- Khi thu nhỏ, cửa sổ có cỡ cố định và ô dừng khẩn cấp luôn ở một chỗ, dù tên trạng thái dài ngắn khác nhau. Ô đó tác dụng ngay khi ngón tay chạm xuống. Cửa sổ có cờ `FLAG_SPLIT_TOUCH`; thiếu nó thì Android bỏ cú bấm của người dùng trong lúc một ngón khác đang tì lên game.
 - Android hủy mọi ngón tay đang đặt trên màn hình khi một cử chỉ mới bắt đầu, kể cả ngón của người dùng đang nhấn Dừng. Vì vậy `GestureDispatcher` chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game. Nếu hai bên vẫn trùng đúng một lúc, cửa sổ nổi tự hoàn tất cú bấm của người dùng.
+
+## Kiểm tra nhận diện
+
+`ScreenProbe` là vòng lặp chỉ nhìn, không có đường nào tới cử chỉ. Nó chỉ nhìn khi game đã ở trước trong hai lần kiểm tra liên tiếp, để không đọc nhầm chính màn hình của app. Một cái rương bị cửa sổ nổi che thì nó dời cửa sổ như engine làm.
+
+## Mất kết nối
+
+`RecoveryManager` chỉ bấm nút thử lại của game, mỗi lần chờ lâu gấp đôi lần trước. Giữa hai lần bấm, game báo lỗi hơn mười giây mà không vẽ nút nào; app chờ tới 45 giây rồi mới tạm dừng. Nhịp chờ chỉ về lại như đầu khi vòng farm đã chạy tiếp được. Thử mãi không vào thì lý do dừng là `SERVER_UNREACHABLE`, khác với màn hình lạ.
 
 ## Lưu trữ
 
@@ -183,6 +195,6 @@ Các package `app`, `core`, `automation`, `vision`, `ocr`, `battle`, `reward`, `
 | Test thiết bị `app/src/androidTest` | Emulator | APK thật với ghi màn hình, cử chỉ, ML Kit thật, và app `:simulator` thay cho game |
 | Chạy với game thật | Emulator hoặc máy của bạn | [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md) |
 
-Trình mô phỏng vẽ trận đấu qua cùng camera, cùng kích thước đường, tốc độ hero và thời gian trận như số đọc từ mã của game. Mọi hình vẽ là của dự án. Nó giúp bắt lỗi của app, không chứng minh được app đúng với game thật.
+Trình mô phỏng vẽ trận đấu qua cùng camera, cùng kích thước đường, tốc độ hero và thời gian trận như số đọc từ mã của game. Mỗi lần gọi quân, một nhóm lính hiện ra và đi cùng hero, để bài thử có đúng cái khó của trận thật: quân che mặt đất. Mọi hình vẽ là của dự án. Nó giúp bắt lỗi của app, không chứng minh được app đúng với game thật.
 
 Bản phát hành không chứa công tắc nào để đổi sang trình mô phỏng. APK test thay lớp `Application` khi chạy, nên code phát hành giữ nguyên.

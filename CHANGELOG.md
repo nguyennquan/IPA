@@ -7,14 +7,14 @@ Bản đầu tiên.
 - Vòng farm đầy đủ: mở game, tìm đối thủ, đọc chỉ số, đánh hoặc bỏ qua, điều khiển trận, nhận thưởng, mở rương miễn phí, ghi thống kê, lặp lại.
 - Lọc đối thủ theo khoảng 0 đến 500, hai cách đọc số độc lập phải khớp nhau trên nhiều khung hình.
 - Danh sách cho phép với từng nút bấm; không có đường nào tiêu đá quý hay tiền thật.
-- Dẫn hero bằng một ngón tay kéo và giữ, đúng cho cả hai kiểu điều khiển của game, trong lúc ngón khác bấm ô quân và ô phép; hero đứng yên thì tự dò hướng khác.
+- Dẫn hero bằng một ngón tay kéo và giữ, đúng cho cả hai kiểu điều khiển của game, trong lúc ngón khác bấm ô quân và ô phép; hero đứng yên thì tự dò hướng khác. Biết hero đang đi hay đứng nhờ mặt đất, kể cả khi quân lính vây quanh.
 - Rương chỉ được mở sau hai lần nhìn liên tiếp đều thấy không có giá; không chắc thì tạm dừng.
 - Nhìn lại trước khi nhấc tay: màn hình đổi trong lúc app đang chạm thì app rút tay ra, không bấm nhầm nút vừa hiện.
 - Chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game.
 - Chạy thử (Dry Run) bật sẵn, Kiểm tra nhận diện, dừng khẩn cấp.
-- Cửa sổ nổi kéo được, tự tránh chỗ sắp chạm, tự về mép trái khi che thứ app cần đọc.
+- Cửa sổ nổi kéo được, tự tránh chỗ sắp chạm, tự về mép trái khi che thứ app cần đọc, tránh chỗ camera khoét màn hình. Nút dừng khẩn cấp nằm yên một chỗ và có tác dụng ngay khi chạm xuống.
 - Căn chỉnh trên điện thoại: khoanh vùng, cắt ảnh mẫu, thử đọc số, đo độ chính xác, xuất và nhập cấu hình.
-- Khôi phục khi mất mạng, game tắt, hộp thoại lạ, màn hình đen, đồng hồ trận đứng yên.
+- Khôi phục khi mất mạng, game tắt, hộp thoại lạ, màn hình đen, đồng hồ trận đứng yên. Tạm dừng thì ghi rõ lý do: thứ gì đang che game, máy chủ không nối được, pin yếu.
 - Giao diện tiếng Việt: Bảng chính, Điều khiển, Cài đặt, Căn chỉnh, Thống kê, Nhật ký, Thiết bị, Quyền.
 
 Chưa kiểm chứng trên Royal Revolt 2 thật, xem [KNOWN_ISSUES.md](KNOWN_ISSUES.md).

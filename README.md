@@ -2,7 +2,7 @@
 
 App Android tự farm ngọc tím trong Royal Revolt 2. App nhìn màn hình game, quyết định, rồi chạm thay bạn. Không cần root, không cần máy tính sau khi cài, không sửa game và không có quyền truy cập mạng.
 
-> **Đây là bản thử nghiệm.** App đã chạy trọn vòng farm với trình mô phỏng game của dự án, nhưng **chưa chạy được trận nào trong Royal Revolt 2 thật**, vì môi trường kiểm thử không kết nối được tới máy chủ game. Hãy bắt đầu bằng chế độ Chạy thử và mục [Kiểm tra nhận diện](#6-kiểm-tra-nhận-diện-trước-khi-chạy-thật). Chi tiết cái gì đã đạt, cái gì chưa nằm trong [TEST_REPORT.md](TEST_REPORT.md).
+> **Đây là bản thử nghiệm.** App đã chạy trọn vòng farm với trình mô phỏng game của dự án, nhưng **chưa chạy được trận nào trong Royal Revolt 2 thật**: game bắt đăng nhập bằng tài khoản Google, còn môi trường kiểm thử không có tài khoản nào. Hãy bắt đầu bằng chế độ Chạy thử và mục [Kiểm tra nhận diện](#6-kiểm-tra-nhận-diện-trước-khi-chạy-thật). Chi tiết cái gì đã đạt, cái gì chưa nằm trong [TEST_REPORT.md](TEST_REPORT.md).
 
 > **Rủi ro khóa tài khoản.** Game có sẵn thông báo khóa tài khoản vì vi phạm quy định, và tự động hóa thường bị nhà phát hành cấm. Hãy dùng tài khoản phụ. Bạn tự chịu rủi ro khi bật app này.
 
@@ -40,6 +40,7 @@ App không tự chọn thay bạn. Khi chưa chọn, app chỉ đọc và ghi nh
 | Android | 8.0 trở lên (API 26). Test tự động chạy trên Android 11, 13 và 14 |
 | CPU | ARM64 (hầu hết điện thoại) hoặc x86_64 |
 | Royal Revolt 2 | `com.flaregames.rrtournament` 12.11.0. Bản khác có thể đổi giao diện |
+| Tài khoản | Game tự đăng nhập qua Google Play services của máy. Hãy tự vào tới lâu đài trước. App này không hỏi và không đọc tài khoản |
 | Dung lượng | khoảng 125 MB sau khi cài (đo trên emulator Android 13) |
 
 ## Bắt đầu
@@ -78,7 +79,7 @@ App dùng Trợ năng để chạm thay bạn, biết khi nào bạn rời game,
 ### 4. Ghi màn hình và cửa sổ nổi
 
 - **Ghi màn hình**: Android hỏi mỗi lần bạn bấm Bắt đầu. Đây là quy định của hệ điều hành, app không nhớ hộ được. Nếu được hỏi chọn một ứng dụng hay toàn màn hình, hãy chọn **toàn màn hình**. Ảnh được xử lý trong máy rồi bỏ đi.
-- **Cửa sổ nổi**: không cần cấp quyền "Hiển thị trên ứng dụng khác". Cửa sổ thuộc về dịch vụ Trợ năng bạn đã bật. Kéo để dời, chạm để mở rộng. Khi cửa sổ có thể đang che thứ app cần đọc, và mỗi lần vào trận, app tự thu nhỏ nó và đưa về mép trái.
+- **Cửa sổ nổi**: không cần cấp quyền "Hiển thị trên ứng dụng khác". Cửa sổ thuộc về dịch vụ Trợ năng bạn đã bật. Kéo phần chữ để dời, chạm phần chữ để mở rộng. Ô vuông đỏ là dừng khẩn cấp, có tác dụng ngay khi ngón tay chạm xuống. Khi cửa sổ có thể đang che thứ app cần đọc, và mỗi lần vào trận, app tự thu nhỏ nó và đưa về mép trái, tránh chỗ camera khoét màn hình.
 - **Thông báo**: không bắt buộc. Cho phép thì có thêm nút tạm dừng và dừng trong thanh thông báo.
 
 ### 5. Chọn chỉ số và giới hạn
@@ -94,7 +95,7 @@ Trong game, nên bật thêm cảnh báo khi tiêu đá quý (Gem Spend Warning 
 
 Việc này không chạm vào game.
 
-1. Mục **Điều khiển**, bấm **Kiểm tra nhận diện**. Game mở ra, cửa sổ nổi cho biết app đang thấy màn hình nào và đọc được số gì.
+1. Mục **Điều khiển**, bấm **Kiểm tra nhận diện**. Game mở ra, cửa sổ nổi cho biết app đang thấy màn hình nào và đọc được số gì. App chỉ nhìn khi game đang ở trước.
 2. Tự tay đi qua các màn hình: lâu đài, đối thủ, trong trận, kết quả, rương. So điều app báo với điều bạn thấy.
 3. Chỗ nào app nhận sai thì chụp ảnh và căn chỉnh theo [CALIBRATION.md](CALIBRATION.md).
 4. Để nguyên **Chạy thử (Dry Run)**, bấm **Bắt đầu** và đọc mục **Nhật ký**: app ghi lại việc nó định làm mà không chạm. Gặp màn hình chưa nhận ra, cửa sổ nổi hiện "Màn hình lạ, chưa nhận ra" và app nhìn tiếp trong lúc bạn tự bấm qua.
@@ -137,6 +138,8 @@ App luôn ghi lý do dừng trên cửa sổ nổi, ở Bảng chính và trong 
 | Phiên tắt sau vài phút, không báo lỗi | Hãng máy tắt app chạy nền. Mục Quyền, bấm **Mở cài đặt pin**, cho chạy không giới hạn |
 | Dừng vì màn hình lạ | Game hiện hộp thoại app chưa biết. Tự đóng hộp thoại rồi bấm Tiếp tục. Bật **Lưu ảnh khi gặp màn hình lạ** để có ảnh mà căn chỉnh |
 | Không đọc được chỉ số đối thủ | Thường do game đổi giao diện. Dùng **Thử đọc số trong vùng** ở mục Căn chỉnh |
+| "Game không nối được tới máy chủ dù đã thử lại nhiều lần" | App đã bấm nút thử lại của game vài lần, mỗi lần chờ lâu hơn. Kiểm tra mạng, rồi mở game bằng tay xem nó có đang chờ đăng nhập Google không. Vào được lâu đài thì bấm Tiếp tục |
+| "Game không còn ở trước màn hình" dù bạn không rời game | Có thứ đè lên game, như bảng tiện ích chơi game hoặc cảnh báo của hệ thống. Dòng lý do ghi gói nào đang che. Đóng nó rồi bấm Tiếp tục |
 | Game đứng hình hoặc đen màn hình | App chỉ báo và dừng. Android không cho app thường tắt app khác, nên bạn phải tự đóng rồi mở lại game |
 | Ghi màn hình tự ngắt khi khóa máy | Các bản Android mới dừng ghi màn hình khi khóa. Mở khóa rồi bấm Bắt đầu lại |
 

@@ -2,7 +2,7 @@
 
 ## Chưa kiểm chứng trên game thật
 
-Môi trường kiểm thử chạy được game tới màn hình kết nối nhưng không ra được tới máy chủ của game. Vì vậy những điều sau **chưa ai thấy hoạt động trên Royal Revolt 2 thật**:
+Môi trường kiểm thử chạy được game tới bước đăng nhập. Bản 12.11.0 bắt đăng nhập bằng tài khoản Google, mà môi trường đó không có tài khoản nào. Vì vậy những điều sau **chưa ai thấy hoạt động trên Royal Revolt 2 thật**:
 
 | Phần | Đã kiểm tra tới đâu | Rủi ro khi dùng thật |
 |---|---|---|
@@ -12,10 +12,13 @@ Môi trường kiểm thử chạy được game tới màn hình kết nối nh
 | Màn hình lúc đang tìm đối thủ và lúc tải trận | Chỉ biết từ file game | App chờ tới hết giờ rồi khôi phục hoặc tạm dừng |
 | Rương trong Phòng Vận may | Trình mô phỏng | Phải khoanh vùng rương trước, xem mục dưới |
 
+Trên game thật mới kiểm chứng được phần trước đăng nhập: app nhận ra màn hình đang kết nối và hộp thoại mất kết nối, bấm đúng nút thử lại, và dừng khẩn cấp hoạt động.
+
 Cách tự kiểm chứng an toàn: **Kiểm tra nhận diện**, rồi **Chạy thử (Dry Run)**. Cả hai đều không chạm vào game.
 
 ## Giới hạn do game
 
+- **Game phải đăng nhập được trước.** App không đăng nhập thay bạn. Hãy tự mở game và vào tới lâu đài ít nhất một lần.
 - **Không có chỉ số phòng thủ của đối thủ.** Bản 12.11.0 chỉ hiện cup của đối thủ và cup nhận được khi thắng. Bạn phải chọn số nào đóng vai trò chỉ số phòng thủ; chưa chọn thì app không tấn công.
 - **Không có số lượt mở rương còn lại.** App mở rương cho tới khi game hiện hộp thoại đòi đá quý, rồi chọn bỏ cuộc.
 - **Chỉ hỗ trợ game ở tiếng Anh hoặc tiếng Việt.**
@@ -27,14 +30,18 @@ Cách tự kiểm chứng an toàn: **Kiểm tra nhận diện**, rồi **Chạy
 - **Phải đồng ý ghi màn hình mỗi lần bắt đầu.** Khóa máy có thể làm việc ghi màn hình dừng hẳn, tùy phiên bản Android.
 - **Lần đầu mở game toàn màn hình**, Android phủ lời nhắc về cách thoát toàn màn hình lên game. Bạn bấm xác nhận một lần, app không bấm thay.
 - **Hãng máy có thể tắt app chạy nền** để tiết kiệm pin. Cho app chạy không giới hạn ở mục Quyền.
+- **Bảng tiện ích chơi game hoặc cảnh báo của hệ thống đè lên game** làm app tạm dừng. Dòng lý do ghi gói nào đang che.
+- **Đổi cỡ hiển thị hay độ phân giải trong lúc Android đang hỏi quyền ghi màn hình** làm hộp thoại tự đóng. Bấm Bắt đầu lại.
 
 ## Giới hạn của app
 
 - **Rương phải được khoanh vùng** ở mục Căn chỉnh. Game vẽ rương bằng mô hình 3D nên trong file không có ảnh nào làm mẫu được. Không thấy rương nào sau 10 giây thì app tạm dừng và nhắc bạn.
 - **Rương trông không giống miễn phí thì app không mở.** Thấy một con số, hoặc một hình giống viên đá quý trên rương, là app chờ rồi tạm dừng để bạn tự xem. App thà bỏ sót rương miễn phí còn hơn bấm nhầm rương tốn đá quý.
 - **Máu hero, đồng hồ trận và vị trí hero** chỉ dùng được khi bạn khoanh vùng. Không khoanh thì app vẫn đánh, nhưng không ưu tiên phép hồi máu theo máu thật và phát hiện game treo chậm hơn.
-- **App không biết bản đồ.** Hero đi theo hướng đọc từ mã của game, thấy mặt đất đứng yên thì thử hướng khác. Khi quân hai bên đông, chúng che mặt đất nên app thường không biết hero có đang đi hay không và cứ giữ hướng cũ.
+- **App không biết bản đồ.** Hero đi theo hướng đọc từ mã của game, thấy mặt đất đứng yên thì thử hướng khác. Cách dò này chỉ bù được khi camera thật lệch khoảng 40° trở lại. Thử trên tám con đường tự dựng: lệch 40° thắng 5 đến 7, lệch 90° thắng nhiều nhất 3.
+- **Chỗ dựa để biết hero đang đi hay đứng là mặt đất.** Phép đo này đã thử với mười hai hoa văn mặt đất lấy từ file game, nhưng với quân lính tự vẽ. Quân lính thật có thể che nhiều hơn.
 - **Điện thoại nhìn chậm hơn 4 giây một lượt thì thường thua.** Tính trên trình mô phỏng: tới 4 giây một lượt hero vẫn kịp tới cổng ở kiểu "Cổ điển", tới 2,5 giây ở kiểu "Cần".
+- **Hai đối thủ có tên chỉ khác nhau một chữ cái rất giống nhau** (như O và Q) có thể bị coi là một. Khi đó app đếm thiếu một lần bỏ qua, nhưng con số của từng đối thủ vẫn được đọc lại từ đầu.
 - **App không tự nung chảy vật phẩm** để lấy ngọc tím, vì việc đó phá hủy đồ của bạn.
 - **Tốc độ nhận diện trên điện thoại thật chưa đo.** Số đo hiện có là của máy tính và emulator, xem [TEST_REPORT.md](TEST_REPORT.md).
 - **APK ký bằng debug key** nếu chưa khai báo khóa riêng, nên bản mới không cài đè lên bản cũ. Cách khắc phục nằm ở [BUILD.md](BUILD.md).

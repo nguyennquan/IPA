@@ -492,6 +492,20 @@ class AutomationEngineIntegrationTest {
         assertEquals(0, after); assertEquals(HaltCause.GAME_NOT_FOREGROUND, e.now.cause); assertEquals(0, g.launches)
     }
 
+    @Test fun `the pause names what is in front of the game`() = runTest {
+        val g = game()
+        val e = engine(g)
+        var message = ""
+        drive(e, 60_000) {
+            kotlinx.coroutines.delay(8_000)
+            g.status = g.status.copy(gameInForeground = false, inFront = "một ứng dụng khác đang mở")
+            kotlinx.coroutines.delay(20_000)
+            assertEquals(GameState.PAUSED, e.now.state)
+            message = e.now.message
+        }
+        assertEquals("${HaltCause.GAME_NOT_FOREGROUND.label}: một ứng dụng khác đang mở", message)
+    }
+
     /** Đo trên máy ảo Android 13 và 14: khi game rời đi, có một lúc hệ thống không báo cửa sổ nào ở trước, rồi mới tới Home. */
     @Test fun `the moment without any window before home does not end the farm`() = runTest {
         val g = game()

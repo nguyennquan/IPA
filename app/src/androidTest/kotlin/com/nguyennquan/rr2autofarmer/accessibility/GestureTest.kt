@@ -63,10 +63,12 @@ class GestureTest {
     }
 
     /**
-     * Trò chơi phủ kín màn hình và đã nhận được cú chạm. Sau khi đổi cỡ màn hình, hệ thống có thể chưa đưa cú chạm nào tới cửa
-     * sổ; ngón tay của chính test cho biết lúc nào được. Khi chạm sát mép ([barsMatter]) thì phải chờ cả các thanh của hệ thống ẩn đi.
+     * Trò chơi phủ kín màn hình và đã nhận được cú chạm. Sau khi đổi cỡ màn hình, hệ thống còn đổi cấu hình thêm vài lần, mỗi lần
+     * lại phủ một lớp chuyển cảnh và bỏ mọi cú chạm rơi vào đó; ngón tay của chính test cho biết lúc nào được. Khi chạm sát mép
+     * ([barsMatter]) thì phải chờ cả các thanh của hệ thống ẩn đi.
      */
     private fun openTouchpad(barsMatter: Boolean = true) {
+        Phone.awaitSteadyDisplay()
         Simulator.start(Scene.TOUCHPAD)
         val (long, short) = Phone.size.let { maxOf(it.width, it.height) to minOf(it.width, it.height) }
         awaitTrue("cửa sổ trò chơi phủ kín $long x $short") { Phone.frontCovers(long, short) && !Phone.isChangingScenes() }

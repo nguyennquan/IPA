@@ -169,14 +169,32 @@ class InterruptionTest {
 
     @Test fun aWeakBatteryStopsTheSession() {
         rig.start()
-        Phone.shell("dumpsys battery unplug")
-        Phone.shell("dumpsys battery set level 10")
-        // Có máy ảo không gắn pin, mức pin ở đó là 0. Phải đặt mức pin trước, nếu không Android thấy pin cạn và tự tắt máy.
-        Phone.shell("dumpsys battery set present 1")
+        weakenTheBattery()
         awaitTrue("phiên ngừng", 30) { rig.ui.engine.state in GameState.RESTING }
         assertEquals("${rig.ui.engine.message}\n${Phone.whyDark()}", HaltCause.LOW_BATTERY, rig.ui.engine.cause)
         assertEquals(GameState.STOPPED, rig.ui.engine.state)
         assertEquals(0, rig.touchesDuring(5))
+    }
+
+    /** Thứ che game có thể chính là cảnh báo pin yếu. Dùng mức pin đọc từ vài giây trước thì app nói sai lý do dừng. */
+    @Test fun theBatteryIsReadAgainWhileSomethingCoversTheGame() {
+        val device = rig.app.device
+        Phone.shell("cmd statusbar expand-notifications")
+        awaitTrue("game bị che") { !device.status().gameInForeground }
+        // Cho lần đọc trước hết hạn, để lần đọc ngay dưới đây chắc chắn là mới.
+        SystemClock.sleep(6_000)
+        device.status()
+        weakenTheBattery()
+        // Android báo mức pin mới sau một thoáng.
+        SystemClock.sleep(500)
+        assertEquals(WEAK_PERCENT, device.status().batteryPercent)
+    }
+
+    private fun weakenTheBattery() {
+        Phone.shell("dumpsys battery unplug")
+        Phone.shell("dumpsys battery set level $WEAK_PERCENT")
+        // Có máy ảo không gắn pin, mức pin ở đó là 0. Phải đặt mức pin trước, nếu không Android thấy pin cạn và tự tắt máy.
+        Phone.shell("dumpsys battery set present 1")
     }
 
     @Test fun aHotPhonePausesAndGoesOnWhenItHasCooled() {
@@ -204,5 +222,10 @@ class InterruptionTest {
         Phone.closeNotifications()
         assertEquals(GameState.STOPPED, rig.ui.engine.state)
         assertEquals(0, rig.touchesDuring(5))
+    }
+
+    private companion object {
+        /** Thấp hơn mức dừng mặc định. */
+        const val WEAK_PERCENT = 10
     }
 }

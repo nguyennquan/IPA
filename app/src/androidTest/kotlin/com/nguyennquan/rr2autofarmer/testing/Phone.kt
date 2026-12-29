@@ -11,11 +11,9 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.view.Display
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.Surface
@@ -30,6 +28,7 @@ import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import java.util.concurrent.TimeoutException
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Hỏi lại [read] cho tới khi có câu trả lời; hết giờ thì báo lỗi kèm những gì đang hiện trên màn hình. */
 fun <T : Any> await(what: String, seconds: Int = 10, read: () -> T?): T {
@@ -123,7 +122,7 @@ object Phone {
     private var restless = true
 
     /** Hướng tự nhiên của máy là dọc (điện thoại) hay ngang (máy tính bảng, máy ảo). */
-    private val isTallByNature: Boolean by lazy { shell("wm size").lines().first().substringAfter(':').trim().split('x').map(String::toInt).let { (width, height) -> height > width } }
+    private val isTallByNature: Boolean by lazy { shell("wm size").lines().last(String::isNotBlank).substringAfter(':').trim().split('x').map(String::toInt).let { (width, height) -> height > width } }
 
     /** Đổi độ phân giải; [longSide] x [shortSide] là kích thước khi cầm ngang. Mật độ điểm ảnh theo máy thật cùng cỡ. */
     fun resize(longSide: Int, shortSide: Int) {
@@ -263,41 +262,55 @@ object Phone {
         val name = listed.substringAfter("name='").substringBefore("'")
         val isShown = "NOT_VISIBLE" !in listed && "visible=false" !in listed
         val takesTouches = isShown && "touchableRegion=<empty>" !in listed
+        /** Android 11 ghi "Window{ea7e28f u0 RR2 Auto Farmer}", các bản sau ghi "95146ee RR2 Auto Farmer". */
+        val isOverlay = name.removeSuffix("}").endsWith(OVERLAY)
         val frame = Regex("""\bframe=\[(-?\d+),(-?\d+)]\[(-?\d+),(-?\d+)]""").find(listed)?.destructured?.let { (l, t, r, b) -> Rect(l.toInt(), t.toInt(), r.toInt(), b.toInt()) } ?: Rect()
         override fun toString() = "$name $frame${if (takesTouches) "" else ", không nhận chạm"}"
     }
 
     /** Từ trên xuống dưới. */
-    private fun inputWindows(): List<InputWindow> =
-        shell("dumpsys input").lines().map(String::trim).filter { Regex("""^\d+: name='""").containsMatchIn(it) && "displayId=0," in it }.map(::InputWindow)
+    private fun inputWindows(input: String = shell("dumpsys input")): List<InputWindow> =
+        input.lines().map(String::trim).filter { Regex("""^\d+: name='""").containsMatchIn(it) && "displayId=0," in it }.map(::InputWindow)
 
     /**
      * Hệ thống đã đặt cửa sổ nổi đúng ở [area] và chuyển cú chạm ở đó cho nó. App biết chỗ của cửa sổ trước khi nó được vẽ ra;
      * trong khoảng đó cú chạm vẫn rơi xuống ứng dụng bên dưới. Danh sách cửa sổ của dịch vụ Trợ năng thì có thể chậm hơn cả hai.
      */
-    fun showsOverlayAt(area: RectPx): Boolean = inputWindows().any { window ->
-        window.takesTouches && window.name.endsWith(OVERLAY) && listed(area).any { place ->
-            listOf(window.frame.left - place.left, window.frame.top - place.top, window.frame.right - place.right, window.frame.bottom - place.bottom).all { abs(it) <= SAME_PLACE_PX }
+    fun showsOverlayAt(area: RectPx): Boolean {
+        val input = shell("dumpsys input")
+        val places = listOf(area, onPanel(area, input))
+        return inputWindows(input).any { window ->
+            window.takesTouches && window.isOverlay && places.any { place ->
+                listOf(window.frame.left - place.left, window.frame.top - place.top, window.frame.right - place.right, window.frame.bottom - place.bottom).all { abs(it) <= SAME_PLACE_PX }
+            }
         }
     }
 
-    /** Vùng [area] của màn hình theo hướng đang cầm; từ Android 13, hệ thống ghi nó theo hướng tự nhiên của máy. */
-    private fun listed(area: RectPx): List<RectPx> {
-        val screen = size
-        val natural = when (context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).rotation) {
-            Surface.ROTATION_90 -> RectPx(screen.height - area.bottom, area.left, screen.height - area.top, area.right)
-            Surface.ROTATION_180 -> RectPx(screen.width - area.right, screen.height - area.bottom, screen.width - area.left, screen.height - area.top)
-            Surface.ROTATION_270 -> RectPx(area.top, screen.width - area.right, area.bottom, screen.width - area.left)
-            else -> area
+    /**
+     * Vùng [area] của màn hình đang cầm, tính bằng pixel thật của tấm nền theo hướng tự nhiên. Android 13 trở lên ghi vị trí cửa sổ
+     * theo cách này; màn hình đổi cỡ bằng "wm size" chỉ chiếm một phần tấm nền.
+     */
+    private fun onPanel(area: RectPx, input: String): RectPx {
+        val viewport = input.lines().first { "Viewport INTERNAL" in it }
+        fun numbers(name: String) = Regex("""$name=\[([^]]+)]""").find(viewport)!!.groupValues[1].split(',').map { it.trim().toFloat() }
+        val screen = numbers("logicalFrame"); val used = numbers("physicalFrame"); val (width, height) = numbers("deviceSize")
+        fun x(at: Int) = used[0] + (at - screen[0]) * (used[2] - used[0]) / (screen[2] - screen[0])
+        fun y(at: Int) = used[1] + (at - screen[1]) * (used[3] - used[1]) / (screen[3] - screen[1])
+        val left = x(area.left); val top = y(area.top); val right = x(area.right); val bottom = y(area.bottom)
+        fun rect(l: Float, t: Float, r: Float, b: Float) = RectPx(l.roundToInt(), t.roundToInt(), r.roundToInt(), b.roundToInt())
+        return when (viewport.substringAfter("orientation=").substringBefore(',').toInt()) {
+            Surface.ROTATION_90 -> rect(height - bottom, left, height - top, right)
+            Surface.ROTATION_180 -> rect(width - right, height - bottom, width - left, height - top)
+            Surface.ROTATION_270 -> rect(top, width - right, bottom, width - left)
+            else -> rect(left, top, right, bottom)
         }
-        return listOf(area, natural)
     }
 
     /** Màn hình vừa đổi hướng hay đổi cỡ thì Android phủ một lớp chuyển cảnh lên trên và bỏ mọi cú chạm rơi vào lúc đó. */
     fun isChangingScenes(): Boolean = inputWindows().any { it.isShown && "{transition" in it.name }
 
     /** Cú chạm ở cửa sổ nổi không có tác dụng thì tại đâu. */
-    fun overlayWindows(): String = inputWindows().take(8).joinToString("; ")
+    fun topWindows(): String = inputWindows().take(8).joinToString("; ")
 
     private fun tree(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
         yield(node)

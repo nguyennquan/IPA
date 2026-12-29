@@ -91,6 +91,8 @@ class FloatingOverlay(context: Context) : OwnWindow {
         x = placedOn.left
         y = firstTop(placedOn)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        // Không nhường chỗ cho thanh hệ thống nào: cửa sổ nằm đúng tọa độ đã xin.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
     }
 
     /** Hiện cửa sổ trên dịch vụ này. Khi dịch vụ kết nối lại thì gọi lại, vì cửa sổ cũ mất cùng kết nối cũ. */
@@ -209,23 +211,30 @@ class FloatingOverlay(context: Context) : OwnWindow {
 
     private fun moveTo(x: Int, y: Int) {
         val view = root ?: return
-        if (params.x != x || params.y != y) {
-            area?.let { left = it to SystemClock.elapsedRealtime() }
-            params.x = x
-            params.y = y
-            windows?.updateViewLayout(view, params)
-        }
+        if (params.x == x && params.y == y) return
+        area?.let { left = it to SystemClock.elapsedRealtime() }
+        params.x = x
+        params.y = y
+        windows?.updateViewLayout(view, params)
         main.post(::track)
     }
 
     private fun track() {
         val view = root ?: return
-        val at = IntArray(2).also(view::getLocationOnScreen)
-        area = if (view.width > 0 && veils.isEmpty()) RectPx(at[0], at[1], at[0] + view.width, at[1] + view.height) else null
+        val at = placeOf(view)
+        val window = RectPx(at[0], at[1], at[0] + view.width, at[1] + view.height)
+        area = window.takeIf { view.width > 0 && veils.isEmpty() }
         val room = screen.clearArea
-        val outside = at[0] < room.left || at[1] < room.top || at[0] + view.width > room.right || at[1] + view.height > room.bottom
+        val outside = window.left < room.left || window.top < room.top || window.right > room.right || window.bottom > room.bottom
         if (area != null && (outside || room != placedOn) && !view.dragging) snapInside()
     }
+
+    /**
+     * Từ Android 11, cửa sổ nằm đúng chỗ đã xin. Đừng hỏi view: khi cửa sổ vừa hiện đã phải dời, Android có lúc gửi muộn vị trí
+     * trước khi dời và không sửa lại. Các bản cũ hơn vẫn đẩy cửa sổ ra khỏi thanh điều hướng nên ở đó chỉ view mới biết.
+     */
+    private fun placeOf(view: View): IntArray =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) intArrayOf(params.x, params.y) else IntArray(2).also(view::getLocationOnScreen)
 
     /**
      * Nhận thao tác kéo từ mọi chỗ trong cửa sổ, kể cả trên nút, nhưng vẫn để cú chạm thường tới được nút.

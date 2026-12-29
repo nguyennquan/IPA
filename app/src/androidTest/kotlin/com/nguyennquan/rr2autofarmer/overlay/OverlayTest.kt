@@ -31,7 +31,6 @@ import org.junit.Rule
 import org.junit.Test
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 /** Cửa sổ nổi hiện trên game nhưng không cản nhận diện và không cản cú chạm của app. */
 class OverlayTest {
@@ -41,7 +40,7 @@ class OverlayTest {
     private val window: RectPx get() = try {
         await("cửa sổ nổi hiện") { overlay.hiddenAreas().firstOrNull()?.takeIf(Phone::showsOverlayAt) }
     } catch (e: AssertionError) {
-        throw AssertionError("${e.message}\nApp nói cửa sổ ở ${overlay.hiddenAreas()}, hệ thống thấy: ${Phone.overlayWindows()}", e)
+        throw AssertionError("${e.message}\nApp nói cửa sổ ở ${overlay.hiddenAreas()}, hệ thống thấy: ${Phone.topWindows()}", e)
     }
 
     @Before fun look() {
@@ -55,9 +54,10 @@ class OverlayTest {
 
     @After fun restore() = Phone.restoreDisplay()
 
-    private fun moveTo(center: PointPx) {
-        Phone.drag(window.center, center, steps = 30)
-        awaitTrue("cửa sổ nổi tới chỗ mới") { window.center.let { abs(it.x - center.x) < 60 && abs(it.y - center.y) < 60 } }
+    /** Gần mép màn hình thì cửa sổ dừng ở mép, nên chỉ đòi nó che [point] chứ không đòi nằm giữa chỗ đó. */
+    private fun cover(point: PointPx) {
+        Phone.drag(window.center, point, steps = 30)
+        awaitTrue("cửa sổ nổi che $point") { window.contains(point) }
     }
 
     @Test fun expandsCollapsesAndDrags() {
@@ -76,13 +76,28 @@ class OverlayTest {
     }
 
     @Test fun aSlowDragFollowsTheFinger() {
-        moveTo(PointPx(Phone.size.width / 2f, Phone.size.height / 2f))
+        cover(PointPx(Phone.size.width / 2f, Phone.size.height / 2f))
         val from = window; val finger = from.center
         // Mỗi lần nhích chưa tới một pixel, như khi người dùng chỉnh vị trí từng chút.
         Phone.drag(finger, PointPx(finger.x + 120, finger.y + 60), steps = 200)
         val moved = window
         assertEquals("quãng đường ngang", 120f, (moved.left - from.left).toFloat(), 8f)
         assertEquals("quãng đường dọc", 60f, (moved.top - from.top).toFloat(), 8f)
+    }
+
+    /**
+     * Khi cửa sổ vừa hiện trên màn hình khác cỡ rồi được dời ngay, Android có lúc gửi muộn vị trí trước khi dời. Tin vị trí đó thì
+     * app bỏ qua chữ không hề bị che, và không biết chỗ nào đang bị che thật.
+     */
+    @Test fun knowsWhereItIsAfterTheScreenChangedSize() {
+        for ((long, short) in listOf(1280 to 720, 2400 to 1080, 1920 to 1080, 1280 to 720)) {
+            rig.probeAt(long, short)
+            awaitTrue("cửa sổ nổi hiện") { overlay.isShown }
+            // Vị trí cũ tới sau khi dời khoảng một phần mười giây.
+            SystemClock.sleep(2_000)
+            val said = overlay.hiddenAreas()
+            assertTrue("Ở $long x $short app nói cửa sổ ở $said, hệ thống thấy: ${Phone.topWindows()}", said.size == 1 && Phone.showsOverlayAt(said[0]))
+        }
     }
 
     /** Tên trạng thái dài ngắn khác nhau. Nếu nút dừng khẩn cấp xê dịch theo nó thì người dùng sẽ bấm trượt xuống game. */
@@ -133,7 +148,7 @@ class OverlayTest {
 
     @Test fun movesAwayBeforeATapUnderIt() {
         val screen = Phone.size; val middle = PointPx(screen.width / 2f, screen.height / 2f)
-        moveTo(middle)
+        cover(middle)
         assertEquals("phải dời trước rồi mới chạm", GestureResult.REFUSED, touchTheMiddle())
         awaitTrue("cửa sổ nổi tránh ra") { !window.contains(middle) }
         assertEquals(GestureResult.DONE, touchTheMiddle())
@@ -171,7 +186,7 @@ class OverlayTest {
 
     @Test fun whatItCoversIsNotRecognisedUntilItMovesBack() {
         val button = await("nút vào trận được nhận ra", 30) { rig.ui.probe?.observation?.takeIf { it.screen == ScreenKind.MAIN_MENU }?.find(UiElement.BATTLE_BUTTON) }
-        moveTo(rig.app.capture.geometry.value!!.toDisplay(button.center))
+        cover(rig.app.capture.geometry.value!!.toDisplay(button.center))
         assertFalse("người dùng vừa kéo tới đây thì chưa được giật lại", overlay.stepAside() || overlay.isAside)
         await("một lượt nhìn không thấy nút đang bị che", 30) { rig.ui.probe?.observation?.takeIf { it.find(UiElement.BATTLE_BUTTON) == null } }
         awaitTrue("cửa sổ nổi tự về chỗ ban đầu", 30) { overlay.isAside }
