@@ -83,6 +83,13 @@ class SimulatedGame(
     var attackRefused = false
     var heroFallsAt: Long? = null
 
+    /**
+     * Máy chủ không trả lời. Diễn biến theo video quay trên game thật: sau cú nhấn là một dòng báo lỗi chưa kèm nút, rồi
+     * "đang kết nối", rồi lại hộp thoại cũ.
+     */
+    var serverDown = false
+    private var retrying = false
+
     /** Nút của hộp hồi sinh và của màn hình kết quả nằm đúng chỗ ngón tay hay chạm trong trận: trên các ô quân, ô phép và quanh hero. */
     var buttonsUnderFingers = false
     var throwOnObserve = false
@@ -100,15 +107,22 @@ class SimulatedGame(
     /** Khác `null` khi người dùng đã kéo cửa sổ nổi khỏi chỗ ban đầu. */
     var cover: Cover? = null
 
+    /** Rương nằm dưới chỗ ban đầu của cửa sổ nổi, nên chỉ thấy được khi cửa sổ dời đi vì chính nó. */
+    var chestUnderFirstPlace: Int? = null
+    private var awayFromFirstPlace = false
+
     /** Màn hình đang hiện mỗi lần app tự đưa cửa sổ nổi về chỗ ban đầu. */
     val movedAwayOn = mutableListOf<ScreenKind>()
 
-    override fun clearView(): Boolean {
-        if (cover == null) return false
+    override fun clearView(needed: List<RectPx>): Boolean {
+        val moves = cover != null || awayFromFirstPlace != needed.isNotEmpty()
         cover = null
-        movedAwayOn += screen
-        return true
+        awayFromFirstPlace = needed.isNotEmpty()
+        if (moves) movedAwayOn += screen
+        return moves
     }
+
+    private fun hiddenChest() = chestUnderFirstPlace?.takeIf { !awayFromFirstPlace }
 
     val currentCup: Int? get() = cups.getOrElse(opponent) { cups.last() }
 
@@ -116,10 +130,10 @@ class SimulatedGame(
 
     private fun wide(e: UiElement, cost: Cost = Cost.None) = DetectedElement(e, RectPx(300, 80, 1260, 710), 0.95f, cost)
 
-    fun show(next: ScreenKind) {
+    fun show(next: ScreenKind, at: Long = now()) {
         screen = next
         looksAtOpponent = 0
-        since = now()
+        since = at
     }
 
     fun search() {
@@ -127,31 +141,42 @@ class SimulatedGame(
         searching = true
     }
 
+    /** Game chạy theo giờ của nó chứ không theo nhịp nhìn: màn hình nào qua đi giữa hai lượt nhìn thì app không bao giờ thấy. */
     private fun advance() {
-        val t = now() - since
-        if (searching) {
-            if (t > searchMs) { searching = false; opponent++; show(ScreenKind.OPPONENT) }
-            return
-        }
-        if (enteringBattle) {
-            if (t > battleLoadingMs) { enteringBattle = false; show(ScreenKind.BATTLE) }
-            return
-        }
-        when (screen) {
-            ScreenKind.LOADING -> if (t > 3_000) show(ScreenKind.CONNECTING)
-            ScreenKind.CONNECTING -> if (t > 2_000) show(ScreenKind.MAIN_MENU)
-            ScreenKind.BATTLE -> when {
-                heroFallsAt?.let { t > it } == true -> { heroFallsAt = null; show(ScreenKind.REVIVE) }
-                !endless && !hung && t > battleMs -> finish(wins(fights))
-            }
-            else -> Unit
+        while (true) {
+            val (after, change) = nextChange() ?: return
+            if (now() - since <= after) return
+            change(since + after)
         }
     }
 
-    private fun finish(won: Boolean) {
+    /** Màn hình đang hiện sẽ tự đổi sau bao lâu và đổi thành gì. */
+    private fun nextChange(): Pair<Long, (Long) -> Unit>? = when {
+        serverDown -> when {
+            screen == ScreenKind.CONNECTING -> 24_000L to { at -> retrying = false; show(ScreenKind.CONNECTION_LOST, at) }
+            screen != ScreenKind.CONNECTION_LOST -> 3_000L to { at -> show(ScreenKind.CONNECTING, at) }
+            retrying -> 14_000L to { at -> show(ScreenKind.CONNECTING, at) }
+            else -> null
+        }
+        searching -> searchMs to { at -> searching = false; opponent++; show(ScreenKind.OPPONENT, at) }
+        enteringBattle -> battleLoadingMs to { at -> enteringBattle = false; show(ScreenKind.BATTLE, at) }
+        screen == ScreenKind.LOADING -> 3_000L to { at -> show(ScreenKind.CONNECTING, at) }
+        screen == ScreenKind.CONNECTING -> 2_000L to { at -> show(ScreenKind.MAIN_MENU, at) }
+        screen == ScreenKind.BATTLE -> {
+            val falls = heroFallsAt; val lasts = battleMs.takeUnless { endless || hung }
+            when {
+                falls != null && (lasts == null || falls <= lasts) -> falls to { at -> heroFallsAt = null; show(ScreenKind.REVIVE, at) }
+                lasts != null -> lasts to { at -> finish(wins(fights), at) }
+                else -> null
+            }
+        }
+        else -> null
+    }
+
+    private fun finish(won: Boolean, at: Long = now()) {
         fights++
         if (won) pearls += pearlPerBattle
-        show(if (won) ScreenKind.RESULT_VICTORY else ScreenKind.RESULT_DEFEAT)
+        show(if (won) ScreenKind.RESULT_VICTORY else ScreenKind.RESULT_DEFEAT, at)
     }
 
     private fun chestAt(i: Int) =
@@ -163,10 +188,11 @@ class SimulatedGame(
         ScreenKind.POPUP -> listOf(button(UiElement.CLOSE_BUTTON, 1150))
         ScreenKind.OPPONENT -> listOf(button(UiElement.ATTACK_BUTTON, 900, attackCost), button(UiElement.NEXT_OPPONENT_BUTTON, 500, Cost.Gold(75)), button(UiElement.CLOSE_BUTTON, 1150))
         ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT, ScreenKind.REWARD -> listOf(if (buttonsUnderFingers) wide(UiElement.CONTINUE_BUTTON) else button(UiElement.CONTINUE_BUTTON, 600))
-        ScreenKind.CHAMBER_OF_FORTUNE -> if (chestsRecognised) (0 until chests).map(::chestAt) else emptyList()
+        ScreenKind.CHAMBER_OF_FORTUNE -> if (chestsRecognised) (0 until chests).minus(setOfNotNull(hiddenChest())).map(::chestAt) else emptyList()
         ScreenKind.CHAMBER_TRAP -> listOf(button(UiElement.TRY_AGAIN_FOR_GEMS_BUTTON, 700, Cost.Gems(5)), button(UiElement.GIVE_UP_BUTTON, 400))
         ScreenKind.ITEM_FOUND -> listOf(button(UiElement.KEEP_BUTTON, 400), button(UiElement.SELL_BUTTON, 700))
         ScreenKind.REVIVE -> listOf(if (buttonsUnderFingers) wide(UiElement.RESURRECT_BUTTON, Cost.Gems(20)) else button(UiElement.RESURRECT_BUTTON, 700, Cost.Gems(20)), button(UiElement.RETREAT_BUTTON, if (buttonsUnderFingers) 100 else 400))
+        ScreenKind.CONNECTION_LOST -> if (retrying) emptyList() else listOf(button(UiElement.RETRY_BUTTON, 600))
         ScreenKind.BATTLE -> listOf(button(UiElement.PAUSE_BUTTON, 20))
         ScreenKind.BATTLE_PAUSED -> listOf(button(UiElement.RESUME_BUTTON, 700), button(UiElement.RETREAT_BUTTON, 400))
         else -> emptyList()
@@ -175,6 +201,7 @@ class SimulatedGame(
     override suspend fun observe(request: ObservationRequest): ScreenObservation? {
         if (throwOnObserve) error("lỗi giả lập")
         advance()
+        if (!pictureShowsTheGame()) return delay(lookMs).let { ScreenObservation(++frame, now(), FrameSize(1280, 720), ScreenKind.REWARD, 0.93f) }
         val hidden = cover
         val kind = (overlay ?: screen).takeUnless { it == hidden?.screen } ?: ScreenKind.UNKNOWN
         fun n(v: Int?) = NumberReading(v, 0.95f, v?.toString() ?: "?")
@@ -197,9 +224,10 @@ class SimulatedGame(
             spells = (1..3).map { SlotState(it, RectPx(800 + 100 * it, 640, 880 + 100 * it, 700), t % 7_000 < 1_000, 0.95f) },
         ) else null
         val key = if (kind != ScreenKind.OPPONENT) null else if (looksAtOpponent++ < unsteadyLooks) "opponent-$opponent-$looksAtOpponent" else "opponent-$opponent"
+        val mustSee = if (kind == ScreenKind.CHAMBER_OF_FORTUNE && hiddenChest() != null) (0 until chests).map { chestAt(it).bounds } else emptyList()
         val seenAt = now()
         delay(lookMs)
-        return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements, numbers, hud, key)
+        return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements, numbers, hud, key, mustSee)
     }
 
     /** Số lần app rút tay ra vì thấy màn hình đã đổi. */
@@ -253,13 +281,41 @@ class SimulatedGame(
             UiElement.PAUSE_BUTTON -> show(ScreenKind.BATTLE_PAUSED)
             UiElement.RESUME_BUTTON -> show(ScreenKind.BATTLE)
             UiElement.RETREAT_BUTTON -> finish(false)
+            UiElement.RETRY_BUTTON -> { retrying = true; show(ScreenKind.CONNECTION_LOST) }
             else -> error("Engine đã nhấn nút cấm ${e.element}")
         }
     }
 
     override fun cancel() { cancels++ }
-    override fun status() = status
-    override fun launch(): Boolean { launches++; status = status.copy(gameInForeground = true, homeInForeground = false); return true }
+
+    /** Từ lúc bảo mở game tới lúc game ra trước màn hình. */
+    var launchMs = 0L
+    var installed = true
+    private var frontAtMs = 0L
+
+    override fun status(): DeviceStatus {
+        if (launches > 0 && !status.gameInForeground && launching && now() >= frontAtMs) {
+            launching = false
+            status = status.copy(gameInForeground = true, homeInForeground = false)
+        }
+        return status
+    }
+    private var launching = false
+
+    override fun launch(): Boolean {
+        if (!installed) return false
+        launches++
+        launching = true
+        frontAtMs = now() + launchMs
+        status()
+        return true
+    }
+
+    /**
+     * Trước đó, và thêm nửa giây trong lúc hai cửa sổ còn chuyển cảnh, ảnh chụp cho thấy giao diện của chính app. Trên game
+     * thật, bộ nhận diện đã đọc nút "Tiếp tục" của app thành màn hình phần thưởng.
+     */
+    private fun pictureShowsTheGame() = status().gameInForeground && now() >= frontAtMs + if (launchMs > 0) 500 else 0
 
     fun tapPoint(e: UiElement): PointPx = elements().first { it.element == e }.center
 }

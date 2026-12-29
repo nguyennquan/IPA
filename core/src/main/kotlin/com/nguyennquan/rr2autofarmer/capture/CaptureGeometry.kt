@@ -27,9 +27,14 @@ data class CaptureGeometry(val display: FrameSize, val content: RectPx) {
     )
 
     /** Vùng trên màn hình đổi sang khung hình, làm tròn ra ngoài để không để lọt viền cửa sổ nổi. */
-    fun toFrame(area: RectPx): RectPx {
-        val l = floor(area.left / sx).toInt(); val t = floor(area.top / sy).toInt()
-        return RectPx(l, t, maxOf(l, ceil(area.right / sx).toInt()), maxOf(t, ceil(area.bottom / sy).toInt())).clampTo(frame)
+    fun toFrame(area: RectPx): RectPx = area.scaled(1 / sx, 1 / sy).clampTo(frame)
+
+    /** Vùng của khung hình đổi sang màn hình thật, cũng làm tròn ra ngoài. */
+    fun toDisplay(area: RectPx): RectPx = area.scaled(sx, sy).clampTo(display)
+
+    private fun RectPx.scaled(x: Double, y: Double): RectPx {
+        val l = floor(left * x).toInt(); val t = floor(top * y).toInt()
+        return RectPx(l, t, maxOf(l, ceil(right * x).toInt()), maxOf(t, ceil(bottom * y).toInt()))
     }
 
     companion object {

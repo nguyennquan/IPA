@@ -53,6 +53,7 @@ class ControlProvider : ContentProvider() {
         putInt("touches", j.touches); putInt("missed", j.missed); putInt("opponents", j.opponents)
         putIntArray("attackedCups", j.attackedCups.toIntArray())
         putInt("battles", j.battles); putInt("wins", j.wins); putInt("losses", j.losses); putInt("loops", j.loops)
+        putStringArrayList("fights", ArrayList(j.fights.map { "$it" }))
         putInt("chests", j.chests); putInt("reopenedChests", j.reopenedChests)
         putInt("troops", j.troops); putInt("spells", j.spells); putInt("wastedSlotTaps", j.wastedSlotTaps)
         putFloat("travelled", sharedWorld.march.along); putFloat("health", sharedWorld.health)

@@ -7,11 +7,15 @@ import com.nguyennquan.rr2autofarmer.accessibility.OwnWindow
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.Gesture
 import com.nguyennquan.rr2autofarmer.automation.GestureResult
+import com.nguyennquan.rr2autofarmer.automation.RunMode
+import com.nguyennquan.rr2autofarmer.automation.label
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.testing.Evidence
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
 import com.nguyennquan.rr2autofarmer.testing.Phone
+import com.nguyennquan.rr2autofarmer.testing.Phone.area
+import com.nguyennquan.rr2autofarmer.testing.Scene
 import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.await
 import com.nguyennquan.rr2autofarmer.testing.awaitTrue
@@ -34,7 +38,11 @@ class OverlayTest {
     @get:Rule val rig = FarmRig()
 
     private val overlay get() = rig.app.overlay
-    private val window: RectPx get() = await("cửa sổ nổi hiện") { overlay.hiddenAreas().firstOrNull()?.takeIf(Phone::showsOverlayAt) }
+    private val window: RectPx get() = try {
+        await("cửa sổ nổi hiện") { overlay.hiddenAreas().firstOrNull()?.takeIf(Phone::showsOverlayAt) }
+    } catch (e: AssertionError) {
+        throw AssertionError("${e.message}\nApp nói cửa sổ ở ${overlay.hiddenAreas()}, hệ thống thấy: ${Phone.overlayWindows()}", e)
+    }
 
     @Before fun look() {
         rig.start(FarmCommand.PROBE)
@@ -75,6 +83,35 @@ class OverlayTest {
         val moved = window
         assertEquals("quãng đường ngang", 120f, (moved.left - from.left).toFloat(), 8f)
         assertEquals("quãng đường dọc", 60f, (moved.top - from.top).toFloat(), 8f)
+    }
+
+    /** Tên trạng thái dài ngắn khác nhau. Nếu nút dừng khẩn cấp xê dịch theo nó thì người dùng sẽ bấm trượt xuống game. */
+    @Test fun theStopButtonStaysPutWhileTheTextChanges() {
+        val places = listOf(Scene.CASTLE, Scene.BATTLE, Scene.STRANGE).associateWith { scene ->
+            Simulator.start(scene) { putLong("battleMs", 600_000) }
+            await("cửa sổ nổi nói thấy ${scene.expected}", 30) { Phone.find("Thấy: ${scene.expected.label}") }
+            await("nút dừng khẩn cấp") { Phone.find(FarmCommand.EMERGENCY_STOP.label) }.area
+        }
+        assertEquals("$places", 1, places.values.toSet().size)
+    }
+
+    /** Lúc cần dừng khẩn cấp thì không chờ ngón tay nhấc lên. */
+    @Test fun emergencyStopActsAsSoonAsItIsTouched() {
+        val finger = Phone.press(await("nút dừng khẩn cấp") { Phone.find(FarmCommand.EMERGENCY_STOP.label) }.area.center)
+        try {
+            awaitTrue("dừng khi ngón tay còn đặt", 3) { rig.ui.mode == RunMode.NONE && rig.app.capture.geometry.value == null }
+        } finally {
+            finger.lift()
+        }
+    }
+
+    /** Bàn tay còn lại đang tì lên game thì vẫn phải bấm được nút trong cửa sổ nổi. */
+    @Test fun aSecondFingerReachesItWhileAnotherRestsOnTheGame() {
+        val screen = Phone.size
+        val fingers = Phone.pressWhileResting(PointPx(screen.width * 0.7f, screen.height * 0.8f), expander)
+        SystemClock.sleep(100)
+        fingers.lift()
+        awaitTrue("ngón thứ hai mở được cửa sổ nổi") { !overlay.collapsed }
     }
 
     @Test fun hidesInsideItsOwnApp() {

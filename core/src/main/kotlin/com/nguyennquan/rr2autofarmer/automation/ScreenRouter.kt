@@ -4,6 +4,9 @@ import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 
 /** Màn hình bình thường nào ứng với trạng thái nào. `null` nghĩa là phải xử lý như sự cố. */
 object ScreenRouter {
+    /** Những màn hình chỉ có khi một trận đã mở, kể cả lúc nó vừa kết thúc. */
+    val duringBattle = setOf(ScreenKind.BATTLE, ScreenKind.BATTLE_PAUSED, ScreenKind.REVIVE, ScreenKind.RESULT_VICTORY, ScreenKind.RESULT_DEFEAT)
+
     fun stateFor(screen: ScreenKind): GameState? = when (screen) {
         ScreenKind.LOADING -> GameState.WAIT_LOADING
         ScreenKind.CONNECTING -> GameState.WAIT_SERVER_CONNECTION

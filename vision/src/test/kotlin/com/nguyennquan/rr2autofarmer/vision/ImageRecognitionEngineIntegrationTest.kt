@@ -205,6 +205,16 @@ class ImageRecognitionEngineIntegrationTest {
         assertEquals(1, costs.count { it is Cost.Gems }); assertEquals(2, costs.count { it == Cost.Free })
     }
 
+    @Test fun `a chest under the floating overlay is not seen and all chests are named so that it can make room`() {
+        lines = listOf(line("Chamber of Fortune", 500, 40))
+        val m = scene()
+        val all = calibrated.pixels(CalibrationRegion.CHEST, FrameSize(1280, 720))
+        val covered = engine(calibrated).see(m, GameState.OPEN_CHEST, hidden = listOf(RectPx(0, 320, 220, 400)))
+        assertEquals(all.drop(1), covered.elements.filter { it.element == UiElement.CHEST }.map { it.bounds })
+        assertEquals("mọi rương và cả tiêu đề của phòng", (all + lines.single().bounds).toSet(), covered.mustSee.toSet())
+        assertEquals("không che rương nào", emptyList<RectPx>(), engine(calibrated).see(m, GameState.OPEN_CHEST, hidden = listOf(RectPx(0, 320, 190, 400))).mustSee)
+    }
+
     @Test fun `a round golden lock is part of the chest and not a price`() {
         lines = listOf(line("Chamber of Fortune", 500, 40))
         val m = scene()

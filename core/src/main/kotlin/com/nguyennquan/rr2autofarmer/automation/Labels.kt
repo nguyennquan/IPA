@@ -74,6 +74,7 @@ val HaltCause.label: String
         HaltCause.ACCOUNT_BLOCKED -> "Game báo tài khoản bị khóa"
         HaltCause.FORCED_BREAK -> "Game yêu cầu nghỉ giải lao"
         HaltCause.BATTLE_NOT_STARTED -> "Đã nhấn Tấn công nhiều lần nhưng không vào được trận"
+        HaltCause.SERVER_UNREACHABLE -> "Game không nối được tới máy chủ dù đã thử lại nhiều lần. Hãy kiểm tra mạng và phần đăng nhập của game rồi bấm Tiếp tục"
         HaltCause.RECOVERY_FAILED -> "Không tự khôi phục được"
         HaltCause.INTERNAL_ERROR -> "Lỗi trong app"
     }

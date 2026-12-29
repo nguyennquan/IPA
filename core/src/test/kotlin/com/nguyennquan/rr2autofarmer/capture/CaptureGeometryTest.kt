@@ -50,6 +50,12 @@ class CaptureGeometryTest {
         assertEquals(PointPx(2559f, 0f), g.toDisplay(PointPx(5000f, -3f)))
     }
 
+    @Test fun `an area of the frame keeps its whole extent on the display`() {
+        val g = CaptureGeometry.of(FrameSize(2560, 1440), FrameSize(1920, 1080))
+        assertEquals(RectPx(133, 266, 402, 535), g.toDisplay(RectPx(100, 200, 301, 401)))
+        assertEquals("không vượt mép màn hình", RectPx(0, 0, 2560, 1440), g.toDisplay(RectPx(0, 0, 1920, 1080)))
+    }
+
     @Test fun `a window on the display covers at least its whole area in the frame`() {
         val g = CaptureGeometry.of(FrameSize(2560, 1440), FrameSize(1920, 1080))
         assertEquals(RectPx(75, 150, 226, 301), g.toFrame(RectPx(101, 201, 301, 401)))

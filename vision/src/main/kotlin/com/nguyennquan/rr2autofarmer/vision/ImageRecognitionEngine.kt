@@ -86,8 +86,12 @@ class ImageRecognitionEngine(
             if (NumberField.CUSTOM_DEFENSE in request.numbers) customDefense(scene)?.let { put(NumberField.CUSTOM_DEFENSE, it) }
             if (guess.screen == ScreenKind.MAIN_MENU) putAll(resources.read(scene, request.numbers))
         }
-        val chests = if (guess.screen == ScreenKind.CHAMBER_OF_FORTUNE) chests(scene, templates) else emptyList()
-        return ScreenObservation(frame.id, frame.timeMs, frame.size, guess.screen, guess.confidence, elements + chests, read, opponentKey = opponent?.key)
+        val (covered, chests) = (if (guess.screen == ScreenKind.CHAMBER_OF_FORTUNE) chestAreas(frame, templates) else emptyList()).partition(frame::covers)
+        return ScreenObservation(
+            frame.id, frame.timeMs, frame.size, guess.screen, guess.confidence, elements + chests.map { chest(scene, it) }, read, opponentKey = opponent?.key,
+            // Cả các nhãn nữa: nếu cửa sổ nổi rời rương mà lại che tiêu đề thì lần sau không còn nhận ra đây là phòng rương.
+            mustSee = if (covered.isEmpty()) emptyList() else covered + chests + labels.map { it.bounds },
+        )
     }
 
     private fun inBattle(frame: Frame, confidence: Float, elements: List<DetectedElement>) =
@@ -125,13 +129,13 @@ class ImageRecognitionEngine(
         return if (tokens.size > 1) NumberReading(null, 0f, tokens.joinToString(" / ") { it.text }) else numbers.read(scene, area, strict = true)
     }
 
-    private suspend fun chests(scene: Scene, templates: List<Pair<CalibrationRegion, IconMatch>>): List<DetectedElement> {
-        val drawn = calibration?.pixels(CalibrationRegion.CHEST, scene.frame.size).orEmpty()
-        val matched = templates.filter { it.first == CalibrationRegion.CHEST }.map { it.second.bounds }.filter { m -> drawn.none { it.intersects(m) } }
-        return (drawn + matched).filterNot { scene.frame.covers(it) }.map { area ->
-            DetectedElement(UiElement.CHEST, area, CHEST_CONFIDENCE, prices.onChest(scene, area), look = appearance(scene.frame, area))
-        }
+    private fun chestAreas(frame: Frame, templates: List<Pair<CalibrationRegion, IconMatch>>): List<RectPx> {
+        val drawn = calibration?.pixels(CalibrationRegion.CHEST, frame.size).orEmpty()
+        return drawn + templates.filter { it.first == CalibrationRegion.CHEST }.map { it.second.bounds }.filter { m -> drawn.none { it.intersects(m) } }
     }
+
+    private suspend fun chest(scene: Scene, area: RectPx) =
+        DetectedElement(UiElement.CHEST, area, CHEST_CONFIDENCE, prices.onChest(scene, area), look = appearance(scene.frame, area))
 
     private fun appearance(frame: Frame, area: RectPx): Look = matScope {
         val small = mat()

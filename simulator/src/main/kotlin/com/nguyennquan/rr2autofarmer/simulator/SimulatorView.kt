@@ -22,6 +22,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Vẽ [World] và chuyển mỗi lần chạm thành thao tác. Mọi hình ở đây đều tự vẽ, không lấy gì từ game thật. */
 class SimulatorView(context: Context, private val world: World) : View(context) {
@@ -224,6 +225,7 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         save()
         translate(layout.centerX, layout.centerY)
         field(march)
+        soldiers(march.camera)
         circle(0f, 0f, 30f, Color.rgb(60, 48, 40)); circle(0f, -26f, 26f, Color.rgb(196, 60, 58)); circle(0f, -56f, 16f, Color.rgb(238, 200, 160))
         bar(RectF(-50f, -100f, 50f, -86f), world.health, Color.rgb(92, 220, 96))
         restore()
@@ -268,6 +270,17 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         for (i in march.obstacles.asReversed()) if (march.obstacleAt(i) < march.along + AHEAD) barrier(march.obstacleAt(i), 1.3f, Color.rgb(134, 86, 46))
     }
 
+    /** Quân đi thành đám quanh hero nên gần như không rời chỗ trên màn hình, chỉ mặt đất dưới chân họ là trôi. */
+    private fun Canvas.soldiers(camera: Camera) {
+        for (i in 0 until world.soldiers) {
+            val direction = i * GOLDEN_ANGLE
+            val away = 1.1f + 0.5f * sqrt(i.toFloat()) + 0.15f * sin(world.time / 250f + i)
+            fun ball(height: Float, radius: Float, color: Int) = camera.project(away * cos(direction), away * sin(direction), height).let { circle(it.right, -it.up, radius * it.scale, color) }
+            ball(0.35f, 0.25f, UNIFORMS[i % UNIFORMS.size])
+            ball(0.8f, 0.15f, Color.rgb(232, 190, 150))
+        }
+    }
+
     private fun Canvas.slot(at: RectF, frame: Int, picture: Int, slot: Slot) {
         icon(picture, at.centerX(), at.centerY(), at.width() * 0.96f)
         icon(frame, at.centerX(), at.centerY(), at.width())
@@ -293,7 +306,7 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
             val open = i in world.opened
             rect(at, if (open) Color.rgb(70, 56, 48) else Color.rgb(150, 92, 44))
             rect(RectF(at.left, at.top + at.height() * 0.38f, at.right, at.top + at.height() * 0.5f), Color.rgb(222, 178, 78))
-            if (open && i % 2 == 1) { icon(R.drawable.icon_pearl, at.centerX() - 18, at.centerY() + 22, 34f); text("${World.CHEST_PEARLS}", at.centerX() + 6, at.centerY() + 22, 24f, Paint.Align.LEFT) }
+            if (world.heldPearls(i)) { icon(R.drawable.icon_pearl, at.centerX() - 18, at.centerY() + 22, 34f); text("${World.CHEST_PEARLS}", at.centerX() + 6, at.centerY() + 22, 24f, Paint.Align.LEFT) }
             if (!open) circle(at.centerX(), at.centerY(), 12f, Color.rgb(250, 226, 140))
         }
     }
@@ -413,6 +426,10 @@ class SimulatorView(context: Context, private val world: World) : View(context) 
         const val CURVE_STEP = 0.5f
         val LIGHT_STONE = Color.rgb(166, 162, 172)
         val DARK_STONE = Color.rgb(112, 108, 124)
+
+        /** Góc xoay này rải các chấm đều quanh một điểm mà không chấm nào đè lên nhau. */
+        const val GOLDEN_ANGLE = 2.4f
+        val UNIFORMS = listOf(Color.rgb(70, 96, 190), Color.rgb(196, 148, 52), Color.rgb(128, 70, 150))
 
         const val FADE_MS = 133L
         const val HALF_DARK = 127.5f

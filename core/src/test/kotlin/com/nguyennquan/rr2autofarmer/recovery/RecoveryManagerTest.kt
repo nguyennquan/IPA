@@ -66,6 +66,31 @@ class RecoveryManagerTest {
         assertTrue("taps=$taps", taps in 3..8)
     }
 
+    /** Thấy trên game thật: sau cú nhấn, game báo "Could not establish connection" hơn mười giây mà chưa vẽ nút nào. */
+    @Test fun `a connection message that has no button yet is waited for`() {
+        val dialog = see(ScreenKind.CONNECTION_LOST, UiElement.RETRY_BUTTON); val message = see(ScreenKind.CONNECTION_LOST)
+        assertEquals(UiElement.RETRY_BUTTON, tapOn(recovery.plan(dialog, true, 24_000)))
+        for (now in listOf(25_000L, 40_000L, 57_000L)) assertTrue("sau ${now - 24_000} ms", recovery.plan(message, true, now) is RecoveryStep.Wait)
+        assertEquals(HaltCause.SERVER_UNREACHABLE, (recovery.plan(message, true, 120_000) as RecoveryStep.Halt).cause)
+    }
+
+    @Test fun `reconnecting gets rarer from round to round until something works again`() {
+        val lost = see(ScreenKind.CONNECTION_LOST, UiElement.RETRY_BUTTON)
+        var now = 0L
+        fun round(): Long {
+            val start = now
+            recovery.begin(Problem.SCREEN, start)
+            while (tapOn(recovery.plan(lost, true, now)) != UiElement.RETRY_BUTTON) now += 500
+            return (now - start).also { now += 1_000 } // game thử một giây rồi lại mất kết nối
+        }
+        val waits = List(5) { round() }
+        assertEquals("lần đầu nhấn ngay", 0L, waits.first()); assertEquals("càng về sau càng thưa: $waits", waits.sorted(), waits)
+        assertTrue("$waits", waits.last() >= 20_000)
+        recovery.settled()
+        now += 60_000
+        assertEquals("đã nối lại được thì lần mất kết nối sau lại nhấn ngay", listOf(0L, 5_000L), List(2) { round() })
+    }
+
     @Test fun `screens that need the owner end with a clear cause`() {
         fun halt(s: ScreenKind) = recovery.plan(see(s, UiElement.OK_BUTTON, UiElement.CLOSE_BUTTON), true, 0) as RecoveryStep.Halt
         assertEquals(HaltCause.MAINTENANCE, halt(ScreenKind.MAINTENANCE).cause)

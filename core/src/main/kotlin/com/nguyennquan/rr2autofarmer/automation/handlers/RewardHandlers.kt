@@ -34,6 +34,8 @@ internal object ResultHandler : StateHandler {
     }
 
     private fun record(session: FarmSession, won: Boolean): Step {
+        // Bước khôi phục có thể đi thẳng tới đây mà chưa qua màn hình trận lần nào.
+        if (session.pendingFood != null) session.observation?.let(session::openBattle)
         if (session.battleOpen) {
             session.statistics.battleFinished(won)
             session.battleOpen = false

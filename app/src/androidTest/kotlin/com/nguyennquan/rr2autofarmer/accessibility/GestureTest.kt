@@ -69,7 +69,7 @@ class GestureTest {
     private fun openTouchpad(barsMatter: Boolean = true) {
         Simulator.start(Scene.TOUCHPAD)
         val (long, short) = Phone.size.let { maxOf(it.width, it.height) to minOf(it.width, it.height) }
-        awaitTrue("cửa sổ trò chơi phủ kín $long x $short") { Phone.frontCovers(long, short) }
+        awaitTrue("cửa sổ trò chơi phủ kín $long x $short") { Phone.frontCovers(long, short) && !Phone.isChangingScenes() }
         if (barsMatter) awaitTrue("các thanh của hệ thống ẩn đi") { !Phone.showsSystemBars() }
         awaitTouch("cú chạm của test tới được trình mô phỏng ở $long x $short") {
             Phone.touch(PointPx(long / 2f, short / 2f))

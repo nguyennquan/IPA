@@ -25,8 +25,10 @@ sealed interface RecoveryStep {
  */
 class RecoveryManager(private val settings: FarmSettings) {
     private var problem = Problem.SCREEN
-    private var startedAt = 0L
     private var screenSince = 0L
+
+    /** Lần đầu thấy màn hình này mà không có nút an toàn nào, kể từ cú nhấn gần nhất. */
+    private var helplessSince: Long? = null
     private var lastScreen: ScreenKind? = null
     private var reconnects = 0
     private var nextReconnectMs = 0L
@@ -34,11 +36,15 @@ class RecoveryManager(private val settings: FarmSettings) {
 
     fun begin(problem: Problem, now: Long) {
         this.problem = problem
-        startedAt = now
         screenSince = now
+        helplessSince = null
         lastScreen = null
+    }
+
+    /** Vòng farm đã chạy lại bình thường, nên lần mất kết nối sau không phải chờ tiếp nhịp của lần trước. */
+    fun settled() {
         reconnects = 0
-        nextReconnectMs = now
+        nextReconnectMs = 0
     }
 
     /** Tối đa [MAX_RELAUNCHES] lần mở lại game trong một giờ, để không lặp vô hạn khi game liên tục crash. */
@@ -52,6 +58,7 @@ class RecoveryManager(private val settings: FarmSettings) {
     fun plan(observation: ScreenObservation, online: Boolean, now: Long): RecoveryStep {
         if (observation.screen != lastScreen) {
             if (lastScreen != null) screenSince = now
+            helplessSince = null
             lastScreen = observation.screen
         }
         return when (val screen = observation.screen) {
@@ -89,7 +96,7 @@ class RecoveryManager(private val settings: FarmSettings) {
 
     private fun press(observation: ScreenObservation, now: Long, vararg safest: UiElement): RecoveryStep =
         safest.firstNotNullOfOrNull { wanted -> observation.find(wanted)?.takeIf { it.enabled && it.confidence >= settings.confidenceThreshold } }
-            ?.let { RecoveryStep.Tap(it) } ?: patience(observation, now)
+            ?.let { helplessSince = null; RecoveryStep.Tap(it) } ?: patience(observation, now)
 
     private fun reconnect(observation: ScreenObservation, online: Boolean, now: Long): RecoveryStep {
         if (!online) return RecoveryStep.Wait(2_000, "máy đang mất mạng")
@@ -102,15 +109,23 @@ class RecoveryManager(private val settings: FarmSettings) {
         return step
     }
 
-    private fun patience(observation: ScreenObservation, now: Long): RecoveryStep =
-        if (now - screenSince < UNKNOWN_LIMIT_MS) RecoveryStep.Wait(1_000, "chưa có nút an toàn trên màn hình ${observation.screen.label}")
-        else RecoveryStep.Halt(HaltCause.UNKNOWN_SCREEN, "Không có nút an toàn trên màn hình ${observation.screen.label}", resumable = true)
+    private fun patience(observation: ScreenObservation, now: Long): RecoveryStep {
+        val since = helplessSince ?: now.also { helplessSince = it }
+        // Lúc tự nối lại, game báo lỗi hơn mười giây mà không vẽ nút nào.
+        val offline = observation.screen == ScreenKind.CONNECTION_LOST
+        return when {
+            now - since < if (offline) RETRYING_LIMIT_MS else UNKNOWN_LIMIT_MS -> RecoveryStep.Wait(1_000, "chưa có nút an toàn trên màn hình ${observation.screen.label}")
+            offline -> halt(HaltCause.SERVER_UNREACHABLE)
+            else -> RecoveryStep.Halt(HaltCause.UNKNOWN_SCREEN, "Không có nút an toàn trên màn hình ${observation.screen.label}", resumable = true)
+        }
+    }
 
     private companion object {
         const val HOUR_MS = 3_600_000L
         const val MAX_RELAUNCHES = 3
         const val BLACK_LIMIT_MS = 30_000L
         const val UNKNOWN_LIMIT_MS = 15_000L
+        const val RETRYING_LIMIT_MS = 45_000L
         const val POPUP_SETTLE_MS = 3_000L
         const val FIRST_RECONNECT_MS = 3_000L
     }

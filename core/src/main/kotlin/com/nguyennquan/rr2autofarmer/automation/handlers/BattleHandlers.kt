@@ -5,6 +5,7 @@ import com.nguyennquan.rr2autofarmer.automation.GameState
 import com.nguyennquan.rr2autofarmer.automation.Gesture
 import com.nguyennquan.rr2autofarmer.automation.HaltCause
 import com.nguyennquan.rr2autofarmer.automation.ObservationRequest
+import com.nguyennquan.rr2autofarmer.automation.ScreenRouter
 import com.nguyennquan.rr2autofarmer.automation.StateHandler
 import com.nguyennquan.rr2autofarmer.automation.Step
 import com.nguyennquan.rr2autofarmer.automation.follow
@@ -14,6 +15,28 @@ import com.nguyennquan.rr2autofarmer.recovery.Problem
 import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.UiElement
+
+/**
+ * Ghi nhận trận vừa mở, đúng một lần cho mỗi trận. Trên máy nhìn chậm, hero có thể gục hoặc trận đã xong trước khi app thấy
+ * màn hình trận; đã nhấn Tấn công mà thấy các màn hình đó thì trận vẫn là có thật.
+ */
+internal fun FarmSession.openBattle(observation: ScreenObservation) {
+    if (battleOpen) return
+    battleOpen = true
+    loopOpen = true
+    searchesForBattle = 0
+    attacksWithoutBattle = 0
+    pendingFood?.let { statistics.foodSpent(it.amount) }
+    pendingFood = null
+    monitor.begin(now())
+    troops.begin()
+    spells.begin(now())
+    hero = HeroController(observation.size)
+    statistics.battleStarted()
+    info("Trận ${statistics.current.value.battles} bắt đầu")
+    // Ô bị che thì không đọc được, mà thiếu ô cũng không có dấu hiệu gì để biết, nên dọn trước.
+    uncover("các ô quân và ô phép")
+}
 
 /**
  * Một nhịp chiến đấu: IN_BATTLE chụp một khung hình, sau đó CHECK_HERO_HEALTH → USE_SPELL → SUMMON_TROOPS chọn việc
@@ -27,7 +50,7 @@ internal object BattleHandler : StateHandler {
     override fun handle(session: FarmSession, state: GameState): Step {
         val observation = session.observation ?: return Step.Wait()
         val now = session.now()
-        if (observation.screen == ScreenKind.BATTLE && !session.battleOpen) open(session, observation, now)
+        if (observation.screen == ScreenKind.BATTLE || observation.screen in ScreenRouter.duringBattle && session.pendingFood != null) session.openBattle(observation)
         return when (session.monitor.onScreen(observation.screen, now)) {
             BattleSignal.VICTORY, BattleSignal.DEFEAT -> Step.Go(GameState.BATTLE_FINISHED, "thấy màn hình kết quả")
             BattleSignal.HERO_DOWN -> Step.Go(GameState.CHECK_HERO_HEALTH, "hero đã gục")
@@ -36,23 +59,6 @@ internal object BattleHandler : StateHandler {
                 Step.Go(GameState.RECOVERY, "trận quá ${session.settings.maximumBattleSeconds} giây", Problem.BATTLE_TIMEOUT)
             BattleSignal.RUNNING -> running(session, observation, state, now)
         }
-    }
-
-    private fun open(session: FarmSession, observation: ScreenObservation, now: Long) {
-        session.battleOpen = true
-        session.loopOpen = true
-        session.searchesForBattle = 0
-        session.attacksWithoutBattle = 0
-        session.pendingFood?.let { session.statistics.foodSpent(it.amount) }
-        session.pendingFood = null
-        session.monitor.begin(now)
-        session.troops.begin()
-        session.spells.begin(now)
-        session.hero = HeroController(observation.size)
-        session.statistics.battleStarted()
-        session.info("Trận ${session.statistics.current.value.battles} bắt đầu")
-        // Ô bị che thì không đọc được, mà thiếu ô cũng không có dấu hiệu gì để biết, nên dọn trước.
-        session.uncover("các ô quân và ô phép")
     }
 
     private fun running(session: FarmSession, observation: ScreenObservation, state: GameState, now: Long): Step = when (observation.screen) {

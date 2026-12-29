@@ -75,14 +75,22 @@ data class SlotState(val index: Int, val bounds: RectPx, val ready: Boolean, val
 /**
  * Độ dịch của nền giữa hai khung hình, dùng để biết hero có đang đi hay không.
  *
- * [tooFar]: khung hình đã là một nơi khác hẳn, tức là hero đi xa quá tầm đo giữa hai lần nhìn.
+ * [tooFar]: nền đã trôi nhưng không đo được bao xa. [unchanged]: phần mặt đất còn y nguyên tại chỗ, ghi vào nhật ký để đối chiếu.
  */
-data class CameraMotion(val dx: Float, val dy: Float, val confidence: Float, val tooFar: Boolean = false) {
+data class CameraMotion(val dx: Float, val dy: Float, val confidence: Float, val tooFar: Boolean = false, val unchanged: Float? = null) {
     /** Nhìn rõ nền nên biết chắc nó trôi hay đứng yên. */
     val isClear: Boolean get() = tooFar || confidence >= 0.3f
     val isMoving: Boolean get() = tooFar || isClear && hypot(dx, dy) >= 2f
 
-    override fun toString() = if (tooFar) "nền trôi xa quá tầm đo" else "nền trôi ${hypot(dx, dy).toInt()} px, tin ${(confidence * 100).toInt()}%"
+    override fun toString(): String {
+        val what = when {
+            tooFar -> "nền trôi xa quá tầm đo"
+            !isClear -> "không nhìn rõ nền"
+            isMoving -> "nền trôi ${hypot(dx, dy).toInt()} px"
+            else -> "nền đứng yên"
+        }
+        return unchanged?.let { "$what (y nguyên ${(it * 100).toInt()}%)" } ?: what
+    }
 }
 
 data class BattleHud(
@@ -107,6 +115,11 @@ data class ScreenObservation(
     val battle: BattleHud? = null,
     /** Dấu nhận biết đối thủ đang hiện (tên đã chuẩn hóa), để biết khi nào đối thủ mới đã xuất hiện. */
     val opponentKey: String? = null,
+    /**
+     * Khác rỗng khi cửa sổ nổi của app đang che ít nhất một vùng phải thấy ở màn hình này: danh sách mọi vùng phải thấy, để chọn
+     * được chỗ không che vùng nào.
+     */
+    val mustSee: List<RectPx> = emptyList(),
 ) {
     /** Lần phát hiện chắc chắn nhất của một thành phần. */
     fun find(element: UiElement): DetectedElement? = elements.filter { it.element == element }.maxByOrNull { it.confidence }

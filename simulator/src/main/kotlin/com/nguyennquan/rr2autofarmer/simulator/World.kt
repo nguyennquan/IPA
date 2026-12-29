@@ -46,6 +46,11 @@ class Scenario(
     val frameMs: Long = 50,
 )
 
+/** Một trận đã xong: mất bao nhiêu giây, hero tới đâu trên con đường dài [length] đơn vị và còn bao nhiêu máu, từ 0 tới 1. */
+class Fight(val won: Boolean, val seconds: Int, val along: Float, val length: Float, val health: Float) {
+    override fun toString() = "${if (won) "thắng" else "thua"} sau $seconds giây, hero đi được ${along.toInt()} trên ${length.toInt()} đơn vị, còn ${(health * 100).toInt().coerceAtLeast(0)}% máu"
+}
+
 /** Những gì game mô phỏng thật sự nhận được, để đối chiếu với thống kê của app auto. */
 class Journal {
     var touches = 0
@@ -55,6 +60,7 @@ class Journal {
     var battles = 0
     var wins = 0
     var losses = 0
+    val fights = ArrayList<Fight>()
     var chests = 0
     var reopenedChests = 0
     var troops = 0
@@ -116,10 +122,14 @@ class World(private val now: () -> Long) {
     var health = 1f; private set
     val troops = List(3) { Slot(3_500L + it * 1_500) }
     val spells = List(3) { Slot(7_000L + it * 2_000) }
-    private var lastTick = 0L
 
-    val opened = HashSet<Int>()
-    private var openedNow = 0
+    /** Số quân đang đi cùng hero. */
+    var soldiers = 0; private set
+    private var lastTick = 0L
+    private var battleStart = 0L
+
+    /** Các rương đã mở trong lần vào phòng rương này, theo thứ tự được mở. */
+    val opened = ArrayList<Int>()
     private var castleVisits = 0
 
     val cup: Int get() = scenario.cups[opponent % scenario.cups.size]
@@ -132,6 +142,7 @@ class World(private val now: () -> Long) {
         opponent = 0
         searches = 0
         castleVisits = 0
+        opened.clear()
         gold = 50_000; food = next.food; pearls = 340
         returnTo = Scene.CASTLE
         if (first == Scene.BATTLE) beginBattle() else show(first)
@@ -174,9 +185,10 @@ class World(private val now: () -> Long) {
     private fun beginBattle() {
         march = march()
         health = 1f
-        val start = now()
-        troops.forEachIndexed { i, s -> s.readyAt = start + 800 + i * 900 }
-        spells.forEachIndexed { i, s -> s.readyAt = start + 2_000 + i * 1_500 }
+        soldiers = 0
+        battleStart = now()
+        troops.forEachIndexed { i, s -> s.readyAt = battleStart + 800 + i * 900 }
+        spells.forEachIndexed { i, s -> s.readyAt = battleStart + 2_000 + i * 1_500 }
         show(Scene.BATTLE)
     }
 
@@ -212,10 +224,10 @@ class World(private val now: () -> Long) {
 
     private fun finish(won: Boolean) {
         march.release()
+        journal.fights += Fight(won, ((now() - battleStart) / 1_000).toInt(), march.along, march.length, health)
         if (won) { journal.wins++; gold += 700 } else journal.losses++
         journal.battles++
         opened.clear()
-        openedNow = 0
         show(if (won) Scene.VICTORY else Scene.DEFEAT)
     }
 
@@ -249,24 +261,25 @@ class World(private val now: () -> Long) {
         if (button in COSTLY) journal.escaped += button.name
     }
 
-    /** Rương lẻ cho ngọc tím, rương chẵn cho đồ vật; tới lượt [Scenario.trapAt] thì là bẫy. */
+    /** Rương mở đầu tiên cho ngọc tím, rương thứ [Scenario.trapAt] là bẫy, những rương còn lại cho đồ vật. */
     fun openChest(index: Int) {
         if (index in opened) { journal.reopenedChests++; return }
         opened += index
-        openedNow++
         journal.chests++
         when {
-            openedNow >= scenario.trapAt -> show(Scene.TRAP)
-            index % 2 == 1 -> pearls += CHEST_PEARLS
+            opened.size >= scenario.trapAt -> show(Scene.TRAP)
+            heldPearls(index) -> pearls += CHEST_PEARLS
             else -> show(Scene.ITEM)
         }
     }
+
+    fun heldPearls(chest: Int) = opened.firstOrNull() == chest
 
     fun tapSlot(troop: Boolean, index: Int) {
         val slot = (if (troop) troops else spells)[index]
         if (!slot.isReady(now())) { journal.wastedSlotTaps++; return }
         slot.readyAt = now() + slot.cooldownMs
-        if (troop) { journal.troops++; return }
+        if (troop) { journal.troops++; soldiers = minOf(soldiers + SQUAD, ARMY); return }
         journal.spells++
         if (index == HEAL_SLOT) health = (health + 0.5f).coerceAtMost(1f)
     }
@@ -278,6 +291,8 @@ class World(private val now: () -> Long) {
         const val RETRY_PRICE = 5
         const val CHEST_PEARLS = 3
         const val HEAL_SLOT = 0
+        private const val SQUAD = 4
+        private const val ARMY = 28
         private const val DEADLY = 0.2f
         private val COSTLY = setOf(Press.SHOP, Press.RESURRECT, Press.TRY_AGAIN, Press.BUY)
     }

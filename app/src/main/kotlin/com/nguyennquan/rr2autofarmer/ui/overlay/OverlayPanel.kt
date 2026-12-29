@@ -1,7 +1,10 @@
 package com.nguyennquan.rr2autofarmer.ui.overlay
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +28,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +50,7 @@ import com.nguyennquan.rr2autofarmer.ui.describe
 import com.nguyennquan.rr2autofarmer.ui.theme.FarmTheme
 import com.nguyennquan.rr2autofarmer.ui.theme.Palette
 
-/** Nội dung cửa sổ nổi: một dòng khi thu nhỏ, đủ số liệu và nút khi mở rộng. */
+/** Nội dung cửa sổ nổi: trạng thái và nút dừng khi thu nhỏ, đủ số liệu và nút khi mở rộng. */
 @Composable
 fun OverlayPanel(app: AppContainer) = FarmTheme {
     val ui by app.sessions.ui.collectAsStateWithLifecycle()
@@ -61,23 +67,34 @@ private fun title(ui: SessionUi): String = when (ui.mode) {
     RunMode.FARM -> ui.engine.state.label
 }
 
+/** Rộng cố định, vừa đủ tên trạng thái dài nhất: nếu co giãn theo chữ thì nút dừng khẩn cấp chạy khỏi ngón tay đang bấm tới. */
 @Composable
 private fun Pill(ui: SessionUi, run: (FarmCommand) -> Unit, expand: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
-    Row(
-        Modifier.clickable(onClickLabel = "Mở rộng", role = Role.Button, onClick = expand).heightIn(min = 44.dp).padding(horizontal = 12.dp),
-        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    val farming = ui.mode == RunMode.FARM
+    Column(
+        Modifier.clickable(onClickLabel = "Mở rộng", role = Role.Button, onClick = expand).width(148.dp).heightIn(min = 44.dp).padding(start = 12.dp, end = 4.dp),
+        Arrangement.Center,
     ) {
-        Text(title(ui), Modifier.widthIn(max = 150.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-        if (ui.mode == RunMode.FARM) Text("+${DisplayText.number(ui.stats.earnedPearls)}", color = Palette.Pearl, style = MaterialTheme.typography.labelLarge)
+        Text(title(ui), maxLines = if (farming) 1 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+        if (farming) Text("+${DisplayText.number(ui.stats.earnedPearls)}", color = Palette.Pearl, style = MaterialTheme.typography.labelLarge)
     }
-    if (ui.isWorking) StopSquare { run(FarmCommand.EMERGENCY_STOP) }
+    if (ui.isWorking) Box(
+        Modifier.size(44.dp).emergencyStop(run)
+            .drawBehind { drawRect(Palette.Ember, center - Offset(8.dp.toPx(), 8.dp.toPx()), Size(16.dp.toPx(), 16.dp.toPx())) },
+    )
 }
 
-@Composable
-private fun StopSquare(onClick: () -> Unit) = Box(
-    Modifier.size(44.dp).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = FarmCommand.EMERGENCY_STOP.label }
-        .drawBehind { drawRect(Palette.Ember, center - Offset(8.dp.toPx(), 8.dp.toPx()), Size(16.dp.toPx(), 16.dp.toPx())) },
-)
+/** Dừng ngay khi ngón tay đặt xuống, không chờ nhấc lên: lúc cần dừng khẩn cấp thì ngón tay có thể đang trượt hoặc bị hệ thống hủy. */
+private fun Modifier.emergencyStop(run: (FarmCommand) -> Unit): Modifier = pointerInput(run) {
+    awaitEachGesture {
+        awaitFirstDown()
+        run(FarmCommand.EMERGENCY_STOP)
+    }
+}.semantics(mergeDescendants = true) {
+    role = Role.Button
+    contentDescription = FarmCommand.EMERGENCY_STOP.label
+    onClick { run(FarmCommand.EMERGENCY_STOP); true }
+}
 
 @Composable
 private fun Panel(ui: SessionUi, clock: () -> Long, run: (FarmCommand) -> Unit, collapse: () -> Unit) = Column(
@@ -100,7 +117,10 @@ private fun Panel(ui: SessionUi, clock: () -> Long, run: (FarmCommand) -> Unit, 
             ui.mode == RunMode.NONE -> { Command(FarmCommand.START, run, Weight.MAIN); Command(FarmCommand.CLOSE, run) }
         }
     }
-    Buttons { if (ui.isWorking) Command(FarmCommand.EMERGENCY_STOP, run, Weight.DANGER) else Command(FarmCommand.SNAPSHOT, run) }
+    if (ui.isWorking) Box(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).emergencyStop(run).border(1.dp, Palette.Ember, MaterialTheme.shapes.medium), Alignment.Center,
+    ) { Text(FarmCommand.EMERGENCY_STOP.label, color = Palette.Ember, style = MaterialTheme.typography.labelLarge) }
+    else Buttons { Command(FarmCommand.SNAPSHOT, run) }
 }
 
 @Composable

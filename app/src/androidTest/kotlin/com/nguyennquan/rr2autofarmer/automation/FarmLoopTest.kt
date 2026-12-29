@@ -1,6 +1,7 @@
 package com.nguyennquan.rr2autofarmer.automation
 
 import android.os.SystemClock
+import com.nguyennquan.rr2autofarmer.database.LogRecord
 import com.nguyennquan.rr2autofarmer.testing.Evidence
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
 import com.nguyennquan.rr2autofarmer.testing.Phone
@@ -50,6 +51,7 @@ class FarmLoopTest {
             """.trimIndent(),
         )
         Evidence.write("doi-thu.txt", opponentsSince(from))
+        Evidence.write("tran-dau.txt", battlesSince(from, seen.fights))
         assertEquals(HaltCause.BATTLE_LIMIT, rig.ui.engine.cause)
         assertEquals("không được chạm nút tốn tiền", emptyList<String>(), seen.forbidden)
         assertTrue("chỉ đánh đối thủ 0 đến 500: ${seen.attackedCups}", seen.attackedCups.all { it in 0..500 })
@@ -58,6 +60,7 @@ class FarmLoopTest {
         assertEquals("trận nào hero không bị đánh gục thì phải tới được cổng thành", wanted - wanted / 4, seen.wins)
         assertEquals("số trận", seen.battles, told.battles); assertEquals("số trận thắng", seen.wins, told.wins); assertEquals("số trận thua", seen.losses, told.losses)
         assertEquals("số đối thủ", seen.opponents, told.searched); assertEquals("số rương", seen.chests, told.chestsOpened)
+        assertEquals("rương mở đầu tiên sau mỗi trận thắng cho ngọc tím", Simulator.START_PEARLS + seen.wins * Simulator.CHEST_PEARLS, seen.pearls)
         assertEquals("ngọc tím hiện tại", seen.pearls, told.currentPearls); assertEquals("ngọc tím kiếm được", seen.pearls - Simulator.START_PEARLS, told.earnedPearls)
         assertEquals("thức ăn đã dùng", (Simulator.START_FOOD - seen.food).toLong(), told.foodSpent)
         assertEquals("vàng tìm đối thủ", (seen.opponents - seen.battles).toLong() * Simulator.SEARCH_PRICE, told.goldSpent)
@@ -67,10 +70,28 @@ class FarmLoopTest {
         assertEquals(told.earnedPearls, saved.earnedPearls)
     }
 
+    private fun logSince(from: Long) = runBlocking { rig.app.log.latest(10_000).first() }.reversed().filter { it.timeMs >= from }
+
     /** Từng đối thủ đã được thấy, đọc và quyết định ra sao, theo nhật ký của app. */
-    private fun opponentsSince(from: Long): String = runBlocking { rig.app.log.latest(10_000).first() }.reversed()
-        .filter { it.timeMs >= from && OPPONENT_STEPS.any { step -> step in it.message } }
+    private fun opponentsSince(from: Long): String = logSince(from)
+        .filter { OPPONENT_STEPS.any { step -> step in it.message } }
         .joinToString("\n") { "${(it.timeMs - from) / 1_000}s ${it.message.substringAfter(": ")}" }
+
+    /** Từng trận theo trình mô phỏng, kèm số nhịp của app. Trận hero còn sống mà không tới được cổng thì ghi rõ từng nhịp. */
+    private fun battlesSince(from: Long, fights: List<String>): String {
+        val battles = ArrayList<ArrayList<LogRecord>>()
+        for (line in logSince(from)) {
+            if (BATTLE_START.matches(line.message)) battles += ArrayList<LogRecord>()
+            battles.lastOrNull()?.add(line)
+        }
+        return fights.withIndex().joinToString("\n") { (i, fight) ->
+            val battle = battles.getOrNull(i).orEmpty()
+            val steps = battle.filter { it.message.startsWith(STEP) }
+            val late = fight.startsWith("thua") && "còn 0% máu" !in fight
+            "Trận ${i + 1}: $fight; app ${steps.size} nhịp, đi vòng ${battle.count { "đi vòng" in it.message }} lần" +
+                if (late) steps.joinToString("") { "\n  ${(it.timeMs - battle.first().timeMs) / 1_000}s ${it.message.removePrefix(STEP)}" } else ""
+        }
+    }
 
     /**
      * Trên màn hình 16:9, hộp hồi sinh tốn đá quý mở ra ngay trên ô quân thứ ba, đúng lúc app đang chạm liên tục vào các ô.
@@ -124,6 +145,8 @@ class FarmLoopTest {
     }
 
     private companion object {
+        val BATTLE_START = Regex("Trận \\d+ bắt đầu")
+        const val STEP = "Chiến đấu: đi hướng "
         val OPPONENT_STEPS = listOf("đối thủ mới đã hiện", "đối thủ đã đổi", "đối thủ đang đổi", "đối thủ không đổi", "đọc lại", "chỉ số ")
     }
 }

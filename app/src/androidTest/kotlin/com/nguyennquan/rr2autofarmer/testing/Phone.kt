@@ -11,11 +11,14 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.Display
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
@@ -168,14 +171,18 @@ object Phone {
 
     fun screenshot(): Bitmap? = automation.takeScreenshot()
 
-    /** Vì sao màn hình tắt hoặc bị khóa. */
+    /** Vì sao màn hình tắt hoặc bị khóa. Khi SystemUI chết, Android coi như máy đang khóa cho tới khi nó chạy lại. */
     fun whyDark(): String {
         fun String.about(vararg names: String) = lines().map(String::trim).filter { line -> names.any { it in line } }.joinToString("; ") { it.take(120) }
         return listOf(
             shell("dumpsys power").about("mWakefulness=", "mLastSleepReason", "mLastGlobalSleepReason", "mStayOn=", "mIsPowered=", "mScreenOffTimeoutSetting", "lastUserActivityTime", "Screen off timeout"),
             shell("dumpsys battery").about("powered", "level", "present", "status"),
-            "khóa màn hình: ${context.getSystemService(KeyguardManager::class.java).isKeyguardLocked}",
-            shell("logcat -d -v time -b events screen_toggled:V power_screen_state:V power_sleep_requested:V wm_sleep_token:V *:S").lines().takeLast(8).joinToString("; "),
+            "khóa màn hình: ${context.getSystemService(KeyguardManager::class.java).isKeyguardLocked}; " +
+                shell("dumpsys window policy").about("mIsShowing=", "mInputRestricted=", "screenState=", "interactiveState="),
+            "SystemUI: chạy được ${shell("pidof com.android.systemui").trim().takeIf { it.isNotEmpty() }?.let { shell("ps -o ETIME= -p $it").trim() } ?: "0 giây, đang không chạy"}; " +
+                shell("logcat -d -v time -b crash").lines().filter { "com.android.systemui" in it || "Exception" in it }.takeLast(3).joinToString("; ") { it.take(160) },
+            shell("logcat -d -v time -b events screen_toggled:V power_screen_state:V power_sleep_requested:V wm_sleep_token:V wm_set_keyguard_shown:V *:S")
+                .lines().takeLast(10).joinToString("; ") { it.drop(6) },
         ).joinToString("\n")
     }
 
@@ -251,15 +258,46 @@ object Phone {
         return automation.windows
     }
 
-    /**
-     * Hệ thống đã đặt cửa sổ nổi đúng ở [area]. App biết chỗ của cửa sổ trước khi nó được vẽ ra; trong khoảng đó cú chạm vẫn
-     * rơi xuống ứng dụng bên dưới.
-     */
-    fun showsOverlayAt(area: RectPx): Boolean = windowsNow().any { window ->
-        val at = Rect().also(window::getBoundsInScreen)
-        val offs = listOf(at.left - area.left, at.top - area.top, at.right - area.right, at.bottom - area.bottom)
-        window.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY && offs.all { abs(it) <= SAME_PLACE_PX }
+    /** Một cửa sổ của màn hình chính theo cách bộ phân phối chạm của Android đang thấy nó. */
+    private class InputWindow(listed: String) {
+        val name = listed.substringAfter("name='").substringBefore("'")
+        val isShown = "NOT_VISIBLE" !in listed && "visible=false" !in listed
+        val takesTouches = isShown && "touchableRegion=<empty>" !in listed
+        val frame = Regex("""\bframe=\[(-?\d+),(-?\d+)]\[(-?\d+),(-?\d+)]""").find(listed)?.destructured?.let { (l, t, r, b) -> Rect(l.toInt(), t.toInt(), r.toInt(), b.toInt()) } ?: Rect()
+        override fun toString() = "$name $frame${if (takesTouches) "" else ", không nhận chạm"}"
     }
+
+    /** Từ trên xuống dưới. */
+    private fun inputWindows(): List<InputWindow> =
+        shell("dumpsys input").lines().map(String::trim).filter { Regex("""^\d+: name='""").containsMatchIn(it) && "displayId=0," in it }.map(::InputWindow)
+
+    /**
+     * Hệ thống đã đặt cửa sổ nổi đúng ở [area] và chuyển cú chạm ở đó cho nó. App biết chỗ của cửa sổ trước khi nó được vẽ ra;
+     * trong khoảng đó cú chạm vẫn rơi xuống ứng dụng bên dưới. Danh sách cửa sổ của dịch vụ Trợ năng thì có thể chậm hơn cả hai.
+     */
+    fun showsOverlayAt(area: RectPx): Boolean = inputWindows().any { window ->
+        window.takesTouches && window.name.endsWith(OVERLAY) && listed(area).any { place ->
+            listOf(window.frame.left - place.left, window.frame.top - place.top, window.frame.right - place.right, window.frame.bottom - place.bottom).all { abs(it) <= SAME_PLACE_PX }
+        }
+    }
+
+    /** Vùng [area] của màn hình theo hướng đang cầm; từ Android 13, hệ thống ghi nó theo hướng tự nhiên của máy. */
+    private fun listed(area: RectPx): List<RectPx> {
+        val screen = size
+        val natural = when (context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).rotation) {
+            Surface.ROTATION_90 -> RectPx(screen.height - area.bottom, area.left, screen.height - area.top, area.right)
+            Surface.ROTATION_180 -> RectPx(screen.width - area.right, screen.height - area.bottom, screen.width - area.left, screen.height - area.top)
+            Surface.ROTATION_270 -> RectPx(area.top, screen.width - area.right, area.bottom, screen.width - area.left)
+            else -> area
+        }
+        return listOf(area, natural)
+    }
+
+    /** Màn hình vừa đổi hướng hay đổi cỡ thì Android phủ một lớp chuyển cảnh lên trên và bỏ mọi cú chạm rơi vào lúc đó. */
+    fun isChangingScenes(): Boolean = inputWindows().any { it.isShown && "{transition" in it.name }
+
+    /** Cú chạm ở cửa sổ nổi không có tác dụng thì tại đâu. */
+    fun overlayWindows(): String = inputWindows().take(8).joinToString("; ")
 
     private fun tree(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
         yield(node)
@@ -312,6 +350,17 @@ object Phone {
 
     fun tap(at: PointPx) = drag(at, at, steps = 0)
 
+    /** Một ngón đang tì ở [resting] thì ngón thứ hai nhấn ở [at], giữ nguyên cả hai cho tới khi [Finger.lift]. */
+    fun pressWhileResting(resting: PointPx, at: PointPx): Finger {
+        val down = SystemClock.uptimeMillis(); val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        check(send(down, MotionEvent.ACTION_DOWN, resting)) { "Hệ thống không nhận ngón thứ nhất" }
+        check(send(down, MotionEvent.ACTION_POINTER_DOWN or second, resting, at)) { "Hệ thống không nhận ngón thứ hai" }
+        return Finger {
+            send(down, MotionEvent.ACTION_POINTER_UP or second, resting, at)
+            send(down, MotionEvent.ACTION_UP, resting)
+        }
+    }
+
     /** Như [tap] nhưng không báo lỗi khi hệ thống chưa nhận cú chạm, để hỏi xem nó đã nhận chưa. */
     fun touch(at: PointPx) {
         val down = SystemClock.uptimeMillis()
@@ -332,8 +381,10 @@ object Phone {
         fun lift() = up()
     }
 
-    private fun send(down: Long, action: Int, at: PointPx): Boolean {
-        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.x, at.y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
+    private fun send(down: Long, action: Int, vararg fingers: PointPx): Boolean {
+        val names = Array(fingers.size) { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }
+        val places = Array(fingers.size) { MotionEvent.PointerCoords().apply { x = fingers[it].x; y = fingers[it].y; pressure = 1f; size = 1f } }
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, fingers.size, names, places, 0, 0, 1f, 1f, TOUCH_SCREEN, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         return automation.injectInputEvent(event, true).also { event.recycle() }
     }
 
@@ -372,4 +423,11 @@ object Phone {
     private const val SCREEN_ON_MS = 1_800_000
     private const val QUIET_MS = 5_000L
     private const val SAME_PLACE_PX = 8
+    private const val OVERLAY = "RR2 Auto Farmer"
+
+    /**
+     * Ngón tay của test phải mang mã thiết bị riêng như mọi màn hình cảm ứng. Cử chỉ của dịch vụ trợ năng mang mã 0; nếu ngón tay của
+     * test cũng mang mã 0 thì Android 11 coi hai bên là một, và cú nhấn trên cửa sổ nổi bị kéo đi theo ngón tay app đang dẫn hero.
+     */
+    private const val TOUCH_SCREEN = 1
 }

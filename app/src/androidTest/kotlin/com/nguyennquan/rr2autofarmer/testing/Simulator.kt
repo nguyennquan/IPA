@@ -39,6 +39,8 @@ class Journal(private val b: Bundle) {
     val battles: Int get() = b.getInt("battles")
     val wins: Int get() = b.getInt("wins")
     val losses: Int get() = b.getInt("losses")
+    /** Từng trận đã xong, bằng lời: thắng hay thua, bao nhiêu giây, hero đi tới đâu. */
+    val fights: List<String> get() = b.getStringArrayList("fights").orEmpty()
     val loops: Int get() = b.getInt("loops")
     val chests: Int get() = b.getInt("chests")
     val reopenedChests: Int get() = b.getInt("reopenedChests")
@@ -73,6 +75,7 @@ object Simulator {
     const val START_GEMS = 25
     const val ATTACK_PRICE = 120
     const val SEARCH_PRICE = 75
+    const val CHEST_PEARLS = 3
 
     /** Máy ảo vẽ bằng CPU nên vẽ dày sẽ giành CPU với phần nhận diện, điều không xảy ra trên điện thoại có GPU. */
     private const val FRAME_MS = 200L

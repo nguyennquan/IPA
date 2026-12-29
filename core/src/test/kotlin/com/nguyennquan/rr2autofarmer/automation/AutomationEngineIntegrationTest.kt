@@ -258,6 +258,31 @@ class AutomationEngineIntegrationTest {
         }
     }
 
+    /** Thấy trên máy ảo: máy nhìn chậm thì hero gục, thậm chí trận đã xong, trước khi app kịp thấy màn hình trận lần nào. */
+    @Test fun `a battle that is over before the app ever sees it is still counted`() = runTest {
+        for (look in listOf(2_000L, 5_000L)) for (falls in listOf(true, false)) {
+            val g = SimulatedGame({ testScheduler.currentTime }, wins = { !falls }, battleMs = if (falls) 60_000 else 100).apply { lookMs = look; if (falls) heroFallsAt = 100 }
+            val e = engine(g, real.copy(maximumBattles = 1))
+            drive(e, 400_000)
+            val what = "mỗi lượt nhìn $look ms, hero gục: $falls"
+            assertEquals(what, HaltCause.BATTLE_LIMIT, e.now.cause)
+            assertEquals(what, 1, g.attackedCups.size); assertEquals(what, 1, e.stats.battles); assertEquals(what, 1, e.stats.loops)
+            assertEquals(what, if (falls) 1 else 0, e.stats.losses); assertEquals(what, if (falls) 0 else 1, e.stats.wins)
+            assertEquals(what, 120L, e.stats.foodSpent); assertEquals(what, 0, e.stats.recoveries)
+            assertFalse(what, UiElement.RESURRECT_BUTTON in g.tapped)
+        }
+    }
+
+    @Test fun `a battle first seen while recovering is counted too`() = runTest {
+        // Tải trận quá hạn nên app sang bước khôi phục, rồi thấy ngay hộp hồi sinh.
+        val g = SimulatedGame({ testScheduler.currentTime }, wins = { false }, battleLoadingMs = 200_000).apply { heroFallsAt = 0 }
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 600_000)
+        assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
+        assertEquals(1, g.attackedCups.size); assertEquals(1, e.stats.battles); assertEquals(1, e.stats.losses); assertEquals(120L, e.stats.foodSpent)
+        assertTrue("đi qua bước khôi phục chứ không qua màn hình trận", logs.none { ScreenKind.BATTLE.label in it.message })
+    }
+
     @Test fun `an offer that covers the button just before the touch is not bought`() = runTest {
         for (appears in 5_000L..16_000L step 200) {
             val g = game().apply { lookMs = 900 }
@@ -376,6 +401,18 @@ class AutomationEngineIntegrationTest {
         assertTrue(UiElement.RETRY_BUTTON in g.tapped); assertEquals(1, e.stats.battles); assertTrue(e.stats.recoveries >= 1)
     }
 
+    @Test fun `a server that never answers is tried a few times and then the user is told what to check`() = runTest {
+        for (look in listOf(300L, 8_000L, 30_000L)) {
+            val g = game().apply { serverDown = true; lookMs = look }
+            val e = engine(g)
+            drive(e, 3_600_000)
+            val what = "mỗi lượt nhìn $look ms"
+            assertEquals(what, HaltCause.SERVER_UNREACHABLE, e.now.cause)
+            assertTrue(what, g.tapped.count { it == UiElement.RETRY_BUTTON } in 4..8)
+            assertTrue("$what: ${e.stats.lastError}", "đăng nhập" in e.stats.lastError.orEmpty())
+        }
+    }
+
     @Test fun `maintenance stops with its reason`() = runTest {
         val g = game().apply { overlay = ScreenKind.MAINTENANCE }
         val e = engine(g)
@@ -414,6 +451,15 @@ class AutomationEngineIntegrationTest {
             assertEquals("$hidden", 0, e.stats.skipped); assertEquals("$hidden", 0, e.stats.recognitionErrors); assertEquals("$hidden", 0, e.stats.recoveries)
             assertEquals("$hidden", 4, e.stats.earnedPearls)
         }
+    }
+
+    @Test fun `a chest under the app's own window is uncovered and opened like the others`() = runTest {
+        val g = game(chests = 3, trapAt = 3).apply { chestUnderFirstPlace = 1 }
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 300_000)
+        assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
+        assertEquals("mở đủ ba rương", 3, e.stats.chestsOpened)
+        assertEquals("chỉ dời một lần", listOf(ScreenKind.CHAMBER_OF_FORTUNE), g.movedAwayOn.filter { it == ScreenKind.CHAMBER_OF_FORTUNE })
     }
 
     @Test fun `the app's own window leaves the troop slots when a battle starts`() = runTest {

@@ -126,7 +126,7 @@ Mọi màn hình sau bước đăng nhập **chưa được nhìn thấy**.
 - Vị trí và hình dáng các rương trong Phòng Vận may. Game vẽ rương bằng mô hình 3D nên trong file không có ảnh rương để làm mẫu; bạn phải khoanh vùng.
 - Trận thật có đúng như mục "Trận đấu" ở trên không: camera, tốc độ hero, thời gian trận.
 - Rương ngọc tím hoặc vàng trả thưởng tại chỗ hay qua hộp thoại. App xử lý cả hai.
-- Game có giới hạn việc chạy trên emulator hay không. Trong thư viện native không thấy chuỗi nào về phát hiện emulator hoặc root; phần Java và SDK quảng cáo chưa được kiểm tra.
+- Máy chủ của game có từ chối emulator hay không. Trong code của chính game, cả phần native lẫn phần Java, không thấy đoạn nào kiểm tra emulator hay root. Những đoạn như vậy chỉ có trong các SDK đi kèm để quảng cáo, đo lường và báo lỗi (AppLovin, AppsFlyer, Pangle, BidMachine, Unity Ads, Google Ads, Crashlytics).
 
 ## Rủi ro về tài khoản
 

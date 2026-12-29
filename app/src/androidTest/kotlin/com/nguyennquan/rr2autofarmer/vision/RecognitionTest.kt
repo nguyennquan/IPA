@@ -138,8 +138,9 @@ class RecognitionTest {
         return lines.joinToString("") { line -> " |" + line.words.joinToString("") { w -> " ${w.text}~${(w.confidence * 100).toInt()}~${w.bounds.left},${w.bounds.top},${w.bounds.right},${w.bounds.bottom}" } }
     }
 
+    /** Lượt nhìn kế tiếp. Khi cửa sổ nổi che mất thứ cần thấy, app dời nó đi rồi nhìn lại; lượt bị che không được tính. */
     private fun next(long: Int, short: Int): ProbeReading = await("một lượt nhận diện ở $long x $short", 30) {
-        rig.ui.probe?.takeIf { it.observation.timeMs > newerThan && it.observation.size == FrameSize(long, short).captured() }
+        rig.ui.probe?.takeIf { it.observation.timeMs > newerThan && it.observation.size == FrameSize(long, short).captured() && it.observation.mustSee.isEmpty() }
     }.also { newerThan = it.observation.timeMs }
 
     /** Màn hình lớn hơn 1080 được thu nhỏ khi ghi. */

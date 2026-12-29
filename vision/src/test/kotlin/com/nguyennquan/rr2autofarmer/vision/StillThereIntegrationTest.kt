@@ -47,7 +47,8 @@ class StillThereIntegrationTest {
 
     private fun attackButton(size: FrameSize) = see(popup(size)).find(UiElement.ATTACK_BUTTON)!!
 
-    private fun stillThere(anchor: DetectedElement, screen: GameScreen, pressed: Boolean = true, hidden: List<RectPx> = emptyList()) = engine.stillThere(anchor, pressed, frame(screen, hidden))
+    private fun stillThere(anchor: DetectedElement, screen: GameScreen, pressed: Boolean = true, hidden: List<RectPx> = emptyList(), afterMs: Long = 400) =
+        engine.stillThere(anchor, pressed, frame(screen, hidden, afterMs))
 
     @Test fun `a button that did not change is still there`() = onEverySize { size ->
         assertTrue("$size", stillThere(attackButton(size), popup(size, moment = 7)))
@@ -156,8 +157,8 @@ class StillThereIntegrationTest {
         val first = see(view(100, 100), GameState.IN_BATTLE)
         assertNull("khung hình đầu của trận chưa có gì để so", first.battle!!.motion)
         // Từ lần nhận diện trước tới lần nhìn lại, hero đã đi quá xa để so được.
-        assertTrue(stillThere(first.find(UiElement.PAUSE_BUTTON)!!, view(900, 500), pressed = false))
-        val motion = see(view(950, 480), GameState.IN_BATTLE, afterMs = 9_000).battle!!.motion!!
+        assertTrue(stillThere(first.find(UiElement.PAUSE_BUTTON)!!, view(900, 500), pressed = false, afterMs = 9_000))
+        val motion = see(view(950, 480), GameState.IN_BATTLE, afterMs = 500).battle!!.motion!!
         assertTrue("$motion", motion.isMoving)
         assertEquals(-50f, motion.dx, 6f); assertEquals(20f, motion.dy, 6f)
     }

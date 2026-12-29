@@ -29,10 +29,8 @@ internal class BattleReader(
         startedMs = null
     }
 
-    /** Khung hình lúc ngón tay còn đặt: nền trôi được đo từ đây, nên máy chậm tới đâu thì khoảng đo vẫn ngắn. */
-    fun glance(frame: Frame) {
-        motion.update(frame.rgb)
-    }
+    /** Khung hình chụp giữa hai lần nhìn, lúc ngón tay còn đặt. */
+    fun glance(frame: Frame) = motion.glance(frame.rgb, frame.timeMs)
 
     fun read(frame: Frame): BattleHud {
         val startedMs = startedMs ?: frame.timeMs.also(::begin)
@@ -44,7 +42,7 @@ internal class BattleReader(
             timerSeconds = region(CalibrationRegion.BATTLE_TIMER)?.let { seconds(frame, it) },
             troops = states(frame, layout.troops, firstKey = 0),
             spells = states(frame, layout.spells, firstKey = 100),
-            motion = motion.update(frame.rgb),
+            motion = motion.update(frame.rgb, frame.timeMs),
         )
     }
 

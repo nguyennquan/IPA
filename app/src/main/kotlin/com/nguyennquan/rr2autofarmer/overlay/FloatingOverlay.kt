@@ -29,7 +29,6 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.nguyennquan.rr2autofarmer.accessibility.OwnWindow
-import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.core.RectPx
@@ -52,8 +51,8 @@ class FloatingOverlay(context: Context) : OwnWindow {
     private var owner: Owner? = null
     private val veils = HashSet<Veil>()
 
-    /** Kích thước màn hình lúc cửa sổ được đặt vào chỗ hiện tại. */
-    private var placedOn = screen.size
+    /** Phần màn hình dùng được lúc cửa sổ được đặt vào chỗ hiện tại. */
+    private var placedOn = screen.clearArea
 
     /** Vùng đang che và vùng vừa rời đi, vì ảnh chụp có thể còn hiện vị trí cũ thêm vài khung hình. */
     @Volatile private var area: RectPx? = null
@@ -82,11 +81,14 @@ class FloatingOverlay(context: Context) : OwnWindow {
 
     private val params = LayoutParams(
         LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-        LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        // SPLIT_TOUCH: thiếu nó thì khi một ngón đang tì lên game, Android bỏ luôn cú nhấn của ngón thứ hai vào cửa sổ này.
+        LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_SPLIT_TOUCH or
+            LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.START
         title = "RR2 Auto Farmer"
+        x = placedOn.left
         y = firstTop(placedOn)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
@@ -159,7 +161,7 @@ class FloatingOverlay(context: Context) : OwnWindow {
     /** Dời sang chỗ khác, hoặc thu nhỏ khi không còn chỗ. Gọi được từ mọi luồng. */
     override fun makeWay(points: List<PointPx>): Boolean {
         val window = area ?: return false
-        val free = OverlayPlacement.makeWay(window, points, screen.size, margin)
+        val free = OverlayPlacement.makeWay(window, points, screen.clearArea, margin)
         if (free == window) return false
         main.post { if (free == null) collapsed = true else moveTo(free.left, free.top) }
         return true
@@ -170,32 +172,36 @@ class FloatingOverlay(context: Context) : OwnWindow {
         ownTouch = if (touching) now..Long.MAX_VALUE else ownTouch.first..now
     }
 
-    /** Không che gì mà app cần đọc: đang ẩn, hoặc đang thu nhỏ ở chỗ ban đầu. */
-    val isAside: Boolean get() = area?.let { collapsed && it.left == 0 && abs(it.top - firstTop(screen.size)) <= margin } ?: true
+    /** Đang ẩn, hoặc đang thu nhỏ ở chỗ ban đầu: nơi thường không che gì mà app cần đọc. */
+    val isAside: Boolean get() = area?.let { window -> collapsed && screen.clearArea.let { window.left == it.left && abs(window.top - firstTop(it)) <= margin } } ?: true
 
     /**
-     * Thu nhỏ và về chỗ ban đầu. Trả về `false` nếu không dời: cửa sổ vốn không che gì, hoặc người dùng vừa chạm vào nó và
-     * có thể sắp bấm nút trong đó. Gọi được từ mọi luồng.
+     * Thu nhỏ và về chỗ ban đầu; nếu ngay ở đó mà vẫn che một phần của [needed], theo tọa độ màn hình, thì sang chỗ gần nhất không che
+     * phần nào. Trả về `false` nếu không dời: cửa sổ vốn không che gì, không còn chỗ nào khác, hoặc người dùng vừa chạm vào nó
+     * và có thể sắp bấm nút trong đó. Gọi được từ mọi luồng.
      */
-    fun stepAside(): Boolean {
-        if (isAside || sinceMs(touchedAtMs) < USER_BUSY_MS) return false
+    fun stepAside(needed: List<RectPx> = emptyList()): Boolean {
+        val window = area ?: return false
+        if (sinceMs(touchedAtMs) < USER_BUSY_MS || needed.isNotEmpty() && needed.none(window::intersects)) return false
+        val room = screen.clearArea
+        val place = if (isAside) OverlayPlacement.uncover(window, needed, room)?.takeIf { it != window } ?: return false else null
         main.post {
             collapsed = true
-            moveTo(0, firstTop(screen.size))
+            moveTo(place?.left ?: room.left, place?.top ?: firstTop(room))
         }
         return true
     }
 
-    private fun firstTop(size: FrameSize) = OverlayPlacement.firstTop(size, (COLLAPSED_DP * density).toInt())
+    private fun firstTop(room: RectPx) = OverlayPlacement.firstTop(room, (COLLAPSED_DP * density).toInt())
 
     /** Kéo cửa sổ trở lại trong màn hình; nếu máy vừa xoay thì đưa nó tới chỗ tương ứng của màn hình mới. */
     @MainThread
     fun snapInside() {
         val view = root ?: return
-        val size = screen.size
+        val room = screen.clearArea
         val window = RectPx(params.x, params.y, params.x + view.width, params.y + view.height)
-        val place = if (size == placedOn) OverlayPlacement.keepInside(window, size) else OverlayPlacement.follow(window, placedOn, size)
-        placedOn = size
+        val place = if (room == placedOn) OverlayPlacement.keepInside(window, room) else OverlayPlacement.follow(window, placedOn, room)
+        placedOn = room
         moveTo(place.left, place.top)
     }
 
@@ -216,9 +222,9 @@ class FloatingOverlay(context: Context) : OwnWindow {
         val view = root ?: return
         val at = IntArray(2).also(view::getLocationOnScreen)
         area = if (view.width > 0 && veils.isEmpty()) RectPx(at[0], at[1], at[0] + view.width, at[1] + view.height) else null
-        val size = screen.size
-        val outside = at[0] < 0 || at[1] < 0 || at[0] + view.width > size.width || at[1] + view.height > size.height
-        if (area != null && (outside || size != placedOn) && !view.dragging) snapInside()
+        val room = screen.clearArea
+        val outside = at[0] < room.left || at[1] < room.top || at[0] + view.width > room.right || at[1] + view.height > room.bottom
+        if (area != null && (outside || room != placedOn) && !view.dragging) snapInside()
     }
 
     /**

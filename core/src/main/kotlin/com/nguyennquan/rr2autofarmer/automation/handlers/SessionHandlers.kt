@@ -4,6 +4,7 @@ import com.nguyennquan.rr2autofarmer.automation.FarmSession
 import com.nguyennquan.rr2autofarmer.automation.GameState
 import com.nguyennquan.rr2autofarmer.automation.HaltCause
 import com.nguyennquan.rr2autofarmer.automation.ObservationRequest
+import com.nguyennquan.rr2autofarmer.automation.ScreenRouter
 import com.nguyennquan.rr2autofarmer.automation.StateHandler
 import com.nguyennquan.rr2autofarmer.automation.Step
 import com.nguyennquan.rr2autofarmer.automation.follow
@@ -32,9 +33,14 @@ internal object StartupHandler : StateHandler {
 /** WAIT_LOADING, WAIT_SERVER_CONNECTION, WAIT_RESOURCE_DOWNLOAD, WAIT_BATTLE_LOADING: chờ và đi theo màn hình thấy được. */
 internal object LoadingHandler : StateHandler {
     override fun handle(session: FarmSession, state: GameState): Step {
-        // Màn hình tải của trận trông như màn hình tải lúc mở game; chỉ trạng thái cho biết đang tải cái gì.
-        val battleIsLoading = state == GameState.WAIT_BATTLE_LOADING && session.observation?.screen == ScreenKind.LOADING
-        return if (battleIsLoading) Step.Wait() else session.follow(state)
+        val screen = session.observation?.screen
+        return when {
+            state != GameState.WAIT_BATTLE_LOADING -> session.follow(state)
+            // Màn hình tải của trận trông như màn hình tải lúc mở game; chỉ trạng thái cho biết đang tải cái gì.
+            screen == ScreenKind.LOADING -> Step.Wait()
+            screen in ScreenRouter.duringBattle -> Step.Go(GameState.IN_BATTLE, "trận đã mở")
+            else -> session.follow(state)
+        }
     }
 }
 

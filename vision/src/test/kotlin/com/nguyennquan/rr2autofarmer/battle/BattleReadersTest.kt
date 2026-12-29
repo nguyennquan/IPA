@@ -13,6 +13,7 @@ import org.opencv.core.Mat
 import org.opencv.core.Point
 import org.opencv.core.Rect
 import org.opencv.core.Scalar
+import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import java.util.Random
 import kotlin.math.cos
@@ -23,6 +24,10 @@ class BattleReadersTest {
     init { Pictures.load() }
 
     private val area = RectPx(100, 50, 300, 70)
+    private var time = 0L
+
+    /** Mỗi lần nhìn cách nhau nửa giây. */
+    private fun CameraMotionEstimator.update(rgb: Mat) = update(rgb, run { time += 500; time })
 
     private fun bar(fill: Double, color: Scalar, fromRight: Boolean = false): Mat = Pictures.noise(400, 120).also {
         Imgproc.rectangle(it, Rect(100, 50, 200, 20), Scalar(30.0, 28.0, 26.0), -1)
@@ -86,29 +91,56 @@ class BattleReadersTest {
         }
     }
 
-    /** Camera của game nhìn chéo xuống: phần đất gần trôi nhanh gấp nhiều lần phần xa, không như một tấm nền phẳng. */
-    @Test fun `under the camera of the game every step is seen and standing is standing`() {
+    /**
+     * Camera của game nhìn chéo xuống, nên phần đất gần trôi nhanh gấp nhiều lần phần xa. Hero luôn ở giữa màn hình; quân thì đi cùng
+     * hero nên trên màn hình gần như không rời chỗ, hoặc chạy quanh mà đánh.
+     */
+    @Test fun `standing and walking are told apart even in the middle of an army`() {
         val ground = GroundView()
         val road = 0.7
-        for (troops in listOf(0, 10)) for (far in listOf(0.0, 0.2, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)) {
-            fun look(at: Double, moment: Int) = ground.at(at * cos(road), at * sin(road), road + GroundView.ASIDE).also { crowd(it, moment, troops) }
+        for (troops in listOf(0, 10, 25)) for (follow in listOf(true, false)) for (far in listOf(0.0, 0.2, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)) {
+            fun look(at: Double, moment: Long) = ground.at(at * cos(road), at * sin(road), road + GroundView.ASIDE).also { army(it, moment, troops, follow) }
             val motion = CameraMotionEstimator()
             motion.update(look(0.0, 1))
             val seen = motion.update(look(far, 2))!!
-            val what = "đi $far đơn vị giữa $troops quân: $seen"
-            // Giữa đám đông thì được phép nói là không rõ, vì khi đó bộ dẫn hero cứ đi tiếp.
-            if (far == 0.0) assertTrue(what, if (troops == 0) seen.isClear && !seen.isMoving else !seen.isMoving) else assertTrue(what, seen.isMoving || !seen.isClear)
-            if (troops == 0 && far in 0.1..0.5) assertEquals(what, far * ONE_UNIT, hypot(seen.dx, seen.dy) / 720.0, far * ONE_UNIT / 4)
+            val what = "đi $far đơn vị giữa $troops quân ${if (follow) "đi cùng" else "chạy quanh"}: $seen"
+            assertTrue(what, seen.isClear)
+            assertEquals(what, far > 0, seen.isMoving)
+            // Đo được bao xa thì con số đó phải đúng; bước ngắn không ai che thì phải đo được.
+            if (troops == 0 && far == 0.2) assertFalse(what, seen.tooFar)
+            if (far > 0 && !seen.tooFar) assertEquals(what, far * ONE_UNIT, hypot(seen.dx, seen.dy) / 720.0, far * ONE_UNIT / 4)
         }
     }
 
-    /** Hero và quân: các hình nhiều màu quanh giữa màn hình, mỗi lúc một chỗ khác. */
-    private fun crowd(on: Mat, moment: Int, count: Int) {
-        val random = Random(moment.toLong())
-        repeat(count) {
-            val x = 640 + random.nextGaussian() * 170; val y = 330 + random.nextGaussian() * 80
-            Imgproc.circle(on, Point(x, y), 16 + random.nextInt(14), Scalar(40.0 + random.nextInt(200), 40.0 + random.nextInt(200), 40.0 + random.nextInt(200)), -1)
+    /** Mặt đất của game ghép từ những ô giống nhau dài năm đơn vị, nên đi trọn một ô thì mọi thứ trông y như chưa đi. */
+    @Test fun `on a ground that repeats a long walk is not taken for standing or crawling`() {
+        val tile = Pictures.noise(240, 240, seed = 3, blur = 2.0)
+        val ground = GroundView(Mat().also { Core.repeat(tile, 18, 18, it) })
+        fun view(x: Double) = ground.at(x, 0.0, GroundView.ASIDE)
+        for (far in listOf(4.8, 5.0, 5.2)) {
+            val motion = CameraMotionEstimator()
+            motion.update(view(0.0), 0)
+            motion.glance(view(1.2), 1_500)
+            val seen = motion.update(view(1.2 + far), 3_300)!!
+            assertTrue("đi $far đơn vị: $seen", seen.tooFar)
         }
+    }
+
+    /** Hero và quân quanh hero, mỗi người một màu; mỗi lúc một tư thế, và nếu không [follow] hero thì mỗi lúc một chỗ. */
+    private fun army(on: Mat, moment: Long, count: Int, follow: Boolean) {
+        val look = Random(5); val pose = Random(moment); val place = Random(if (follow) 9 else 9 + moment)
+        soldier(on, Point(640.0, 360.0), look, pose)
+        List(count) { Point(640 + place.nextGaussian() * 236, 360 + place.nextGaussian() * 124) }.sortedBy { it.y }.forEach { soldier(on, it, look, pose) }
+    }
+
+    /** Cao chừng một đơn vị: thân, tay, đầu và thanh máu. */
+    private fun soldier(on: Mat, at: Point, look: Random, pose: Random) {
+        fun color() = Scalar(40.0 + look.nextInt(200), 40.0 + look.nextInt(200), 40.0 + look.nextInt(200))
+        val x = at.x + pose.nextGaussian() * 4; val y = at.y + pose.nextGaussian() * 3
+        Imgproc.ellipse(on, Point(x, y - 27), Size(15.0, 25.0), pose.nextGaussian() * 12, 0.0, 360.0, color(), -1)
+        Imgproc.line(on, Point(x, y - 30), Point(x + pose.nextGaussian() * 27, y - 30 + pose.nextGaussian() * 27), color(), 6)
+        Imgproc.circle(on, Point(x, y - 58), 10, Scalar(214.0, 170.0, 130.0), -1)
+        Imgproc.rectangle(on, Rect(x.toInt() - 18, y.toInt() - 82, 36, 6), Scalar(60.0, 200.0, 40.0), -1)
     }
 
     @Test fun `explosions and flashes on a still background are not a walk`() {

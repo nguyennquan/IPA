@@ -1,19 +1,17 @@
 package com.nguyennquan.rr2autofarmer.automation
 
-import android.os.SystemClock
 import androidx.annotation.MainThread
 import com.nguyennquan.rr2autofarmer.capture.ScreenCaptureManager
 import com.nguyennquan.rr2autofarmer.capture.SnapshotStore
 import com.nguyennquan.rr2autofarmer.core.LogManager
+import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.overlay.FloatingOverlay
 import com.nguyennquan.rr2autofarmer.settings.SettingsRepository
 import com.nguyennquan.rr2autofarmer.statistics.SessionHistory
 import com.nguyennquan.rr2autofarmer.statistics.SessionStats
 import com.nguyennquan.rr2autofarmer.vision.DetectedElement
-import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.RecognitionManager
 import com.nguyennquan.rr2autofarmer.vision.Recognizer
-import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -38,9 +36,6 @@ enum class FarmCommand(val label: String) {
     START("Bắt đầu"), PAUSE("Tạm dừng"), RESUME("Tiếp tục"), STOP("Dừng"), EMERGENCY_STOP("Dừng khẩn cấp"),
     PROBE("Kiểm tra nhận diện"), OPEN_TO_SNAPSHOT("Mở game để chụp"), SNAPSHOT("Chụp ảnh"), CLOSE("Đóng"),
 }
-
-/** Một lần nhận diện trong lúc kiểm tra, không kèm thao tác nào. */
-data class ProbeReading(val observation: ScreenObservation, val tookMs: Long)
 
 data class SessionUi(
     val mode: RunMode = RunMode.NONE,
@@ -191,30 +186,17 @@ class SessionManager(
             return capture.withFrame(now(), overlay::hiddenAreas) { recognizer.stillThere(anchor, pressed, it) } ?: false
         }
 
-        override fun clearView(): Boolean = overlay.stepAside()
+        override fun clearView(needed: List<RectPx>): Boolean =
+            overlay.stepAside(capture.geometry.value?.let { shown -> needed.map(shown::toDisplay) }.orEmpty())
     }
 
-    /** Chỉ nhìn và báo lại, không bao giờ chạm vào màn hình. */
     private suspend fun probe() {
         val farm = settings.current()
         recognition.create(farm).use { recognizer ->
             state.update { it.copy(mode = RunMode.PROBE) }
-            game.launch()
-            val everything = ObservationRequest(GameState.IDLE, NumberField.entries.toSet(), battleHud = true)
-            var last: ScreenKind? = null
-            var unknowns = 0
-            while (true) {
-                val started = SystemClock.elapsedRealtime()
-                val seen = capture.withFrame(now(), overlay::hiddenAreas) { recognizer.recognize(it, everything) }
-                if (seen != null) {
-                    state.update { it.copy(probe = ProbeReading(seen, SystemClock.elapsedRealtime() - started)) }
-                    if (seen.screen != last) log.info("Kiểm tra nhận diện: màn hình ${seen.screen.label}, độ tin cậy ${(seen.screenConfidence * 100).toInt()}%")
-                    last = seen.screen
-                    unknowns = if (seen.screen == ScreenKind.UNKNOWN) unknowns + 1 else 0
-                    if (unknowns >= UNKNOWNS_BEFORE_MOVING && overlay.stepAside()) log.info("Đưa cửa sổ nổi về mép trái, vì có thể nó đang che màn hình game")
-                }
-                delay(farm.effectiveCaptureIntervalMs)
-            }
+            val cause = ScreenProbe(observer(recognizer), device, game, farm.effectiveCaptureIntervalMs, log::info, now).run { seen -> state.update { it.copy(probe = seen) } }
+            log.warn(cause.label)
+            tell(cause.label)
         }
     }
 
@@ -244,7 +226,6 @@ class SessionManager(
 
         /** Máy vẽ chậm tới mấy khung hình mỗi giây vẫn kịp có ảnh mới trong khoảng này. */
         const val NEW_PICTURE_MS = 250L
-        const val UNKNOWNS_BEFORE_MOVING = 3
         const val NOTICE_MS = 6_000L
     }
 }

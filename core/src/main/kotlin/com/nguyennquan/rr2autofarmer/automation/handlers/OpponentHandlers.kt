@@ -4,6 +4,7 @@ import com.nguyennquan.rr2autofarmer.automation.FarmSession
 import com.nguyennquan.rr2autofarmer.automation.GameState
 import com.nguyennquan.rr2autofarmer.automation.HaltCause
 import com.nguyennquan.rr2autofarmer.automation.ObservationRequest
+import com.nguyennquan.rr2autofarmer.automation.ScreenRouter
 import com.nguyennquan.rr2autofarmer.automation.StateHandler
 import com.nguyennquan.rr2autofarmer.automation.Step
 import com.nguyennquan.rr2autofarmer.automation.follow
@@ -171,6 +172,7 @@ internal object StartBattleHandler : StateHandler {
         return when (observation.screen) {
             ScreenKind.OPPONENT -> attack(session, observation)
             ScreenKind.LOADING -> Step.Go(GameState.WAIT_BATTLE_LOADING, "trận đang tải")
+            in ScreenRouter.duringBattle -> Step.Go(GameState.IN_BATTLE, "trận đã mở")
             ScreenKind.UNKNOWN, ScreenKind.BLACK ->
                 if (session.pendingFood != null) Step.Go(GameState.WAIT_BATTLE_LOADING, "đã nhấn Tấn công, chờ vào trận") else session.follow(state)
             else -> session.follow(state)

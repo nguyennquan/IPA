@@ -1,6 +1,7 @@
 package com.nguyennquan.rr2autofarmer.automation
 
 import com.nguyennquan.rr2autofarmer.core.PointPx
+import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.vision.DetectedElement
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
@@ -18,8 +19,11 @@ interface ScreenObserver {
      */
     suspend fun stillThere(anchor: DetectedElement, pressed: Boolean): Boolean
 
-    /** Đưa những gì app tự đặt trên game về chỗ không che gì. Trả về `true` nếu trước đó có thứ đứng ngoài chỗ ấy. */
-    fun clearView(): Boolean
+    /**
+     * Dời những gì app tự đặt trên game để không che [needed], theo tọa độ khung hình. Danh sách rỗng nghĩa là đưa về chỗ ban đầu,
+     * nơi thường không che gì. Trả về `true` nếu có thứ phải dời; khi đó khung hình vừa nhìn đã cũ.
+     */
+    fun clearView(needed: List<RectPx> = emptyList()): Boolean
 }
 
 /** Kéo ngón tay từ [from] tới [to] rồi giữ yên; tính từ lúc đặt xuống thì ngón tay ở trên màn hình [durationMs]. */

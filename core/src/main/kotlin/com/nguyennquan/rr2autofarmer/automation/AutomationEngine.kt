@@ -139,7 +139,7 @@ class AutomationEngine(
             command == Command.STOP -> halt(HaltCause.USER, "Người dùng dừng", resumable = false)
             command == Command.PAUSE && current != GameState.PAUSED -> halt(HaltCause.USER, "Người dùng tạm dừng", resumable = true)
             command == Command.RESUME && current == GameState.PAUSED -> {
-                recoveryStreak = 0
+                settled()
                 noFrameSinceMs = null
                 homeSinceMs = null
                 awaySinceMs = null
@@ -188,6 +188,7 @@ class AutomationEngine(
         handler.request(session, current)?.let { request ->
             val seen = observer.observe(request) ?: return waitForFrame()
             remember(seen)
+            if (seen.mustSee.isNotEmpty() && session.uncover("những chỗ phải thấy", seen.mustSee)) return delay(tickMs(current))
             uncoverScreen(seen.screen, current)
         }
         val limitMs = StatePolicies.of(current).timeoutMs
@@ -218,17 +219,28 @@ class AutomationEngine(
     private suspend fun go(to: GameState, reason: String, problem: Problem = Problem.SCREEN) {
         when (to) {
             GameState.RECOVERY -> {
-                if (++recoveryStreak > MAX_RECOVERY_STREAK) return halt(HaltCause.RECOVERY_FAILED, "${HaltCause.RECOVERY_FAILED.label}: $reason", resumable = true)
+                if (++recoveryStreak > MAX_RECOVERY_STREAK) return giveUp(reason)
                 session.recovery.begin(problem, now())
                 machine.transition(to, reason)
                 delay(tickMs(to))
             }
             GameState.START_BATTLE, GameState.SKIP_OPPONENT, GameState.BATTLE_FINISHED -> {
-                recoveryStreak = 0
+                settled()
                 machine.transition(to, reason)
             }
             else -> machine.transition(to, reason)
         }
+    }
+
+    /** Vòng farm lại đi tới được, hoặc người dùng bảo thử lại: mọi lần khôi phục trước đó không còn được tính. */
+    private fun settled() {
+        recoveryStreak = 0
+        session.recovery.settled()
+    }
+
+    private suspend fun giveUp(reason: String) {
+        val cause = if (session.observation?.screen == ScreenKind.CONNECTION_LOST) HaltCause.SERVER_UNREACHABLE else HaltCause.RECOVERY_FAILED
+        halt(cause, if (cause == HaltCause.RECOVERY_FAILED) "${cause.label}: $reason" else cause.label, resumable = true)
     }
 
     // --- hành động ---
