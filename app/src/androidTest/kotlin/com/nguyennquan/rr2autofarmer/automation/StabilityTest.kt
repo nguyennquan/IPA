@@ -3,6 +3,7 @@ package com.nguyennquan.rr2autofarmer.automation
 import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
+import com.nguyennquan.rr2autofarmer.settings.FarmSettings
 import com.nguyennquan.rr2autofarmer.testing.Evidence
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
 import com.nguyennquan.rr2autofarmer.testing.Phone
@@ -24,8 +25,8 @@ class StabilityTest {
     private class Sample(val second: Long, val totalMb: Double, val javaMb: Double, val nativeMb: Double, val kinds: Map<String, Double>, val threads: Int, val files: Int, val cpuPercent: Double, val battles: Int)
 
     private val samples = ArrayList<Sample>()
-    /** Thời gian của các lượt nhận diện, lấy cách nhau nửa giây. */
-    private val looks = ArrayList<Long>()
+    /** Lúc xem và thời gian của lượt nhận diện gần nhất lúc đó, cách nhau nửa giây. */
+    private val looks = ArrayList<Pair<Long, Long>>()
     private var cpuAt = 0L
     private var clockAt = 0L
 
@@ -70,13 +71,17 @@ class StabilityTest {
         rig.start()
 
         // App chỉ mở lại game tối đa 3 lần mỗi giờ, nên 6 sự cố dưới đây chỉ có 3 lần khiến game rời màn hình.
-        val spacing = minutes * 60_000L / (TROUBLES + 1); val limit = (minutes + 3) * 60_000L
+        val spacing = minutes * 60_000L / (TROUBLES + 1)
+        // Hết giờ thì app không mở trận mới nữa, nhưng trận đang đánh vẫn được đánh xong và nhận thưởng.
+        val limit = (minutes * 60 + FarmSettings().maximumBattleSeconds + AFTER_BATTLE_SECONDS) * 1_000L
+        var attacksInTime: Int? = null
         val troubles = ArrayList<String>(); var nextTrouble = started + spacing; var nextSample = started + 60_000
         var threadsBefore = emptyMap<String, Int>()
         while (rig.ui.engine.state !in GameState.RESTING && SystemClock.elapsedRealtime() - started < limit) {
             val now = SystemClock.elapsedRealtime()
             if (now >= nextSample) { measure(started); nextSample += 30_000; if (samples.size == 1) threadsBefore = threadNames() }
-            rig.ui.engine.recognitionMs?.let(looks::add)
+            rig.ui.engine.recognitionMs?.let { looks += now to it }
+            if (attacksInTime == null && rig.ui.stats.runtimeMs(rig.app.now()) >= minutes * 60_000L) attacksInTime = Simulator.journal.attackedCups.size
             if (now >= nextTrouble && troubles.size < TROUBLES) { troubles += "phút ${(now - started) / 60_000} ${disturb(troubles.size)}"; nextTrouble += spacing }
             SystemClock.sleep(500)
         }
@@ -95,6 +100,8 @@ class StabilityTest {
         assertEquals("${rig.ui.engine.message}", HaltCause.TIME_LIMIT, rig.ui.engine.cause)
         assertTrue("dừng quá sớm nên chưa đủ mẫu đo. $ending", samples.size >= 8)
         assertEquals(emptyList<String>(), Simulator.journal.forbidden)
+        // Một đối thủ có thể đã được duyệt ngay trước khi hết giờ.
+        attacksInTime?.let { assertTrue("hết giờ mà còn mở thêm ${Simulator.journal.attackedCups.size - it} trận", Simulator.journal.attackedCups.size <= it + 1) }
         val stuck = samples.zipWithNext().runningFold(0L) { idle, (a, b) -> if (b.battles == a.battles) idle + b.second - a.second else 0 }.max()
         assertTrue("có lúc $stuck giây không xong trận nào", stuck < 300)
         assertTrue("bộ nhớ native tăng ${growth { it.nativeMb }} MB", growth { it.nativeMb } < 25); assertTrue("bộ nhớ Java tăng ${growth { it.javaMb }} MB", growth { it.javaMb } < 25)
@@ -118,10 +125,12 @@ class StabilityTest {
         val kinds = samples.firstOrNull()?.kinds.orEmpty().keys.joinToString { kind -> "$kind ${"%.0f → %.0f".format(early.middle { it.kinds[kind] ?: 0.0 }, late.middle { it.kinds[kind] ?: 0.0 })}" }
         val course = samples.filterIndexed { i, _ -> i % 4 == 0 }.joinToString { "phút ${it.second / 60}: ${it.threads} luồng, ${"%.0f".format(it.totalMb)} MB, ${it.battles} trận" }
         val newThreads = threadNames().mapNotNull { (name, count) -> (count - (threadsBefore[name] ?: 0)).takeIf { it > 0 }?.let { "$name +$it" } }
-        val sorted = looks.sorted()
+        val sorted = looks.map { it.second }.sorted()
+        // App chậm dần theo thời gian thì các con số này tăng dần.
+        val quarters = if (looks.isEmpty()) emptyList() else looks.groupBy { (at, _) -> (at - looks.first().first) * 4 / (looks.last().first - looks.first().first + 1) }.values.map { part -> part.map { it.second }.sorted()[part.size / 2] }
         return "Phần tư cuối so với phần tư thứ hai: ${changes.joinToString()}\n" +
             "CPU trung bình ${"%.0f".format(samples.drop(1).map { it.cpuPercent }.average())}% của một nhân; bộ nhớ cao nhất ${"%.0f".format(samples.maxOfOrNull { it.totalMb } ?: Double.NaN)} MB\n" +
-            "Một lượt nhận diện: trung vị ${sorted.getOrNull(sorted.size / 2)} ms, 90% dưới ${sorted.getOrNull(sorted.size * 9 / 10)} ms, lâu nhất ${sorted.lastOrNull()} ms\n" +
+            "Một lượt nhận diện: trung vị ${sorted.getOrNull(sorted.size / 2)} ms, 90% dưới ${sorted.getOrNull(sorted.size * 9 / 10)} ms, lâu nhất ${sorted.lastOrNull()} ms; trung vị của từng phần tư: ${quarters.joinToString()} ms\n" +
             "Bộ nhớ theo loại, phần tư thứ hai → cuối (MB): $kinds\n" +
             "Diễn biến: $course\n" +
             "Luồng có thêm so với phút đầu: ${newThreads.joinToString().ifEmpty { "không" }}\n" +
@@ -130,5 +139,8 @@ class StabilityTest {
 
     private companion object {
         const val TROUBLES = 6
+
+        /** Từ lúc trận kết thúc tới khi nhận xong thưởng và về lâu đài, tính cả máy ảo chậm. */
+        const val AFTER_BATTLE_SECONDS = 180
     }
 }

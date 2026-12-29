@@ -87,7 +87,7 @@ App dùng Trợ năng để chạm thay bạn, biết khi nào bạn rời game,
 Trong mục **Cài đặt**:
 
 1. Phần **Chọn đối thủ**: chọn con số nào là chỉ số phòng thủ, đặt khoảng thấp nhất và cao nhất.
-2. Phần **Khi nào thì dừng**: đặt số trận, thời gian chạy, mục tiêu ngọc tím, mức thức ăn, mức pin.
+2. Phần **Khi nào thì dừng**: đặt số trận, thời gian chạy, mục tiêu ngọc tím, mức thức ăn, mức pin. Khi hết thời gian, app không tìm thêm đối thủ và không mở trận mới; trận đang đánh vẫn được đánh xong và nhận thưởng rồi app mới dừng.
 
 Trong game, nên bật thêm cảnh báo khi tiêu đá quý (Gem Spend Warning Threshold) để có hai lớp bảo vệ.
 

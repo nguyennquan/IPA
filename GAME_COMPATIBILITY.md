@@ -104,7 +104,7 @@ Vì vậy app dẫn hero bằng cách đặt ngón tay xuống cạnh hero rồi
 | Bước | Điều game làm |
 |---|---|
 | Lấy danh sách máy chủ | Tải từ `serverlists.rr2-cloud.net` bằng HTTP thường, thử tối đa ba lần. Không được thì dùng máy chủ mặc định `rr2-live-1-alb.rr2-cloud.net` qua HTTPS |
-| Xin giấy đăng nhập | Hỏi Google Sign-In của Google Play services để lấy một ID token |
+| Xin giấy đăng nhập | Hỏi Google Sign-In của Google Play services để lấy một ID token. Máy chưa có tài khoản thì mở màn hình đăng nhập của Google |
 | Có token | Gửi yêu cầu đăng nhập tới máy chủ |
 | Không có token | Chờ 15 giây rồi báo "Cannot connect to server", **không gửi gì** tới máy chủ của game |
 | Bấm "Take me back!" | "Could not establish connection" khoảng 14 giây, "Connecting…" khoảng 24 giây, rồi hộp thoại hiện lại |
@@ -127,11 +127,11 @@ Ngôn ngữ khác tiếng Anh và tiếng Việt chưa được hỗ trợ. Hãy
 
 ## Đã thấy khi chạy thật
 
-Trong hai máy ảo x86_64 có dịch lệnh ARM64: một máy Android 13 và emulator Android 14 chính thức của Google. Chi tiết ở [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md).
+Trong ba máy ảo x86_64 có dịch lệnh ARM64: một máy Android 13, và emulator chính thức của Google với Android 11 và Android 14. Chi tiết ở [EMULATOR_TEST_REPORT.md](EMULATOR_TEST_REPORT.md).
 
 - Cài đủ bốn APK, `primaryCpuAbi=arm64-v8a`, phiên bản khớp.
 - Game khởi động được ở 1280x720, 1920x1080 và 2400x1080, vẽ được màn hình mở đầu, hiện số phiên bản 12.11.0.
-- Game dừng ở bước đăng nhập, như mục "Khởi động và đăng nhập" ở trên mô tả.
+- Game dừng ở bước đăng nhập, như mục "Khởi động và đăng nhập" ở trên mô tả. Trên emulator Android 11, 85 giây sau khi mở, game tự gọi màn hình đăng nhập Google. Máy không có tài khoản nào nên Google chuyển sang trang thêm tài khoản, rồi trang đó báo không liên lạc được với máy chủ của Google, vì mạng của môi trường thử không cho tới các địa chỉ này. Không ai đăng nhập trong lúc thử.
 - Khi không vào được, game hiện hộp thoại có một nút và không tự thử lại; phải bấm nút đó. App đã nhận ra hộp thoại này và bấm đúng nút, game phản ứng.
 
 Mọi màn hình sau bước đăng nhập **chưa được nhìn thấy**.

@@ -12,6 +12,7 @@ Bản đầu tiên.
 - Nhìn lại trước khi nhấc tay: màn hình đổi trong lúc app đang chạm thì app rút tay ra, không bấm nhầm nút vừa hiện.
 - Chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game.
 - Chạy thử (Dry Run) bật sẵn, Kiểm tra nhận diện, dừng khẩn cấp.
+- Dừng theo số trận, thời gian, mục tiêu ngọc tím, vàng, thức ăn, pin và số trận thua liên tiếp. Hết giờ thì không mở trận mới; trận đang đánh vẫn được đánh xong và nhận thưởng.
 - Cửa sổ nổi kéo được, tự tránh chỗ sắp chạm, tự về mép trái khi che thứ app cần đọc, tránh chỗ camera khoét màn hình. Nút dừng khẩn cấp nằm yên một chỗ và có tác dụng ngay khi chạm xuống.
 - Căn chỉnh trên điện thoại: khoanh vùng, cắt ảnh mẫu, thử đọc số, đo độ chính xác, xuất và nhập cấu hình.
 - Khôi phục khi mất mạng, game tắt, hộp thoại lạ, màn hình đen, đồng hồ trận đứng yên. Tạm dừng thì ghi rõ lý do: thứ gì đang che game, máy chủ không nối được, pin yếu.

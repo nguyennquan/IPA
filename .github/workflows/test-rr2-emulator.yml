@@ -64,6 +64,8 @@ jobs:
 
       - name: Chạy test trên emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          MINUTES: 60 # thời lượng của nhóm stability
         with:
           api-level: ${{ matrix.api }}
           target: google_apis

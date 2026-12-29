@@ -9,7 +9,6 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
-import android.os.SystemClock
 import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
 import com.nguyennquan.rr2autofarmer.automation.DeviceMonitor
 import com.nguyennquan.rr2autofarmer.automation.DeviceStatus
@@ -22,15 +21,12 @@ class AndroidDeviceMonitor(private val context: Context, private val capture: Sc
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val network = context.getSystemService(ConnectivityManager::class.java)
 
-    @Volatile private var lastBattery: Pair<Battery, Long>? = null
-
     override fun status(): DeviceStatus {
         val service = AccessibilityGestureService.connected.value
         val front = service?.front()
         val inGame = front?.packageName == game.packageName
         val atHome = front != null && front.packageName == homePackage()
-        // Thứ đang che game có thể chính là cảnh báo pin yếu của hệ thống. Dùng mức pin cũ lúc đó thì app nói sai lý do dừng.
-        val battery = battery(maxAgeMs = if (inGame) BATTERY_EVERY_MS else 0)
+        val battery = battery()
         return DeviceStatus(
             accessibilityReady = service != null,
             captureReady = capture.geometry.value != null,
@@ -54,26 +50,19 @@ class AndroidDeviceMonitor(private val context: Context, private val capture: Sc
         )
     }
 
-    fun battery(maxAgeMs: Long = BATTERY_EVERY_MS): Battery {
-        val now = SystemClock.elapsedRealtime()
-        lastBattery?.let { (known, at) -> if (now - at < maxAgeMs) return known }
+    /** Hệ thống giữ sẵn bản tin pin mới nhất. Đừng nhớ lại: pin yếu hay vừa cắm sạc thì phải biết ngay, nếu không app nói sai lý do dừng. */
+    fun battery(): Battery {
         val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         fun read(name: String, missing: Int) = sticky?.getIntExtra(name, missing) ?: missing
-        val fresh = Battery.read(
+        return Battery.read(
             present = sticky?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true) ?: true,
             level = read(BatteryManager.EXTRA_LEVEL, -1), scale = read(BatteryManager.EXTRA_SCALE, 0),
             pluggedIn = read(BatteryManager.EXTRA_PLUGGED, 0) != 0, tenthsOfDegree = read(BatteryManager.EXTRA_TEMPERATURE, 0),
         )
-        lastBattery = fresh to now
-        return fresh
     }
 
     fun isOnline(): Boolean = network.getNetworkCapabilities(network.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
 
     private fun homePackage(): String? =
         context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-
-    private companion object {
-        const val BATTERY_EVERY_MS = 5_000L
-    }
 }

@@ -68,6 +68,9 @@ object Phone {
     fun shell(command: String): String =
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).bufferedReader().use { it.readText() }.trim()
 
+    /** Chạy một lệnh mà không chờ nó kết thúc. */
+    fun begin(command: String) = automation.executeShellCommand(command).close()
+
     fun onMain(action: () -> Unit) = instrumentation.runOnMainSync(action)
 
     // --- quyền ---
@@ -94,6 +97,13 @@ object Phone {
         // Lúc hộp thoại đang trượt vào, nút còn nằm ngoài màn hình và hệ thống báo một vùng rỗng hoặc ngược.
         return nodes().firstOrNull { it.packageName == "com.android.systemui" && it.viewIdResourceName in ids && it.isEnabled && !it.bounds.isEmpty }
     }
+
+    fun asksForCapture(): Boolean = captureButton(allow = true) != null
+
+    /** Hộp thoại xin ghi màn hình và cấu hình màn hình vừa trải qua những gì, theo nhật ký sự kiện của chính Android. */
+    fun captureStory(): String = shell("logcat -b events -d -v time").lines()
+        .filter { line -> listOf("MediaProjectionPermission", "CaptureConsent", "configuration_changed").any(line::contains) }
+        .takeLast(16).joinToString("\n") { it.drop(6).take(180) }
 
     /** Trả lời hộp thoại xin ghi màn hình của hệ thống. */
     fun answerCapture(allow: Boolean) {
@@ -286,24 +296,49 @@ object Phone {
         }
     }
 
+    /** Vùng [area] của màn hình đang cầm trên tấm nền thật, theo những gì `dumpsys input` ghi trong [input]. */
+    private fun onPanel(area: RectPx, input: String): RectPx = panel(input)?.place(area) ?: area
+
     /**
-     * Vùng [area] của màn hình đang cầm, tính bằng pixel thật của tấm nền theo hướng tự nhiên. Android 13 trở lên ghi vị trí cửa sổ
-     * theo cách này; màn hình đổi cỡ bằng "wm size" chỉ chiếm một phần tấm nền. Thiết bị chạm không gắn với màn hình nào, như trên
-     * Android Emulator, có một dòng riêng toàn số 0 với displayId=-1.
+     * Điểm [at] của màn hình đang cầm nằm ở phần nào của tấm nền thật, từ 0 tới 1 theo chiều ngang rồi chiều dọc của hướng tự nhiên.
+     * Màn hình cảm ứng thật báo tọa độ theo cách này.
      */
-    private fun onPanel(area: RectPx, input: String): RectPx {
-        val viewport = input.lines().firstOrNull { "Viewport INTERNAL" in it && "displayId=0," in it } ?: return area
-        fun numbers(name: String) = Regex("""$name=\[([^]]+)]""").find(viewport)!!.groupValues[1].split(',').map { it.trim().toFloat() }
-        val screen = numbers("logicalFrame"); val used = numbers("physicalFrame"); val (width, height) = numbers("deviceSize")
-        fun x(at: Int) = used[0] + (at - screen[0]) * (used[2] - used[0]) / (screen[2] - screen[0])
-        fun y(at: Int) = used[1] + (at - screen[1]) * (used[3] - used[1]) / (screen[3] - screen[1])
-        val left = x(area.left); val top = y(area.top); val right = x(area.right); val bottom = y(area.bottom)
-        fun rect(l: Float, t: Float, r: Float, b: Float) = RectPx(l.roundToInt(), t.roundToInt(), r.roundToInt(), b.roundToInt())
-        return when (viewport.substringAfter("orientation=").substringBefore(',').toInt()) {
-            Surface.ROTATION_90 -> rect(height - bottom, left, height - top, right)
-            Surface.ROTATION_180 -> rect(width - right, height - bottom, width - left, height - top)
-            Surface.ROTATION_270 -> rect(top, width - right, bottom, width - left)
-            else -> rect(left, top, right, bottom)
+    fun onPanel(at: PointPx): PointPx {
+        val panel = checkNotNull(panel(shell("dumpsys input"))) { "Không rõ màn hình nằm ở đâu trên tấm nền" }
+        val spot = panel.place(RectPx(at.x.roundToInt(), at.y.roundToInt(), at.x.roundToInt(), at.y.roundToInt()))
+        return PointPx(spot.left / panel.width, spot.top / panel.height)
+    }
+
+    /** Thiết bị chạm không gắn với màn hình nào, như trên Android Emulator, có một dòng riêng toàn số 0 với displayId=-1. */
+    private fun panel(input: String): Panel? = input.lines().firstOrNull { "Viewport INTERNAL" in it && "displayId=0," in it }?.let(::Panel)
+
+    /**
+     * Tấm nền thật theo hướng tự nhiên. Android 13 trở lên ghi vị trí cửa sổ bằng pixel của nó; màn hình đổi cỡ bằng "wm size" chỉ
+     * chiếm một phần của nó.
+     */
+    private class Panel(private val viewport: String) {
+        private val screen = numbers("logicalFrame")
+        private val used = numbers("physicalFrame")
+        private val turnedWidth = numbers("deviceSize")[0]
+        private val turnedHeight = numbers("deviceSize")[1]
+        private val rotation = viewport.substringAfter("orientation=").substringBefore(',').toInt()
+        private val sideways = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+        val width = if (sideways) turnedHeight else turnedWidth
+        val height = if (sideways) turnedWidth else turnedHeight
+
+        private fun numbers(name: String) = Regex("""$name=\[([^]]+)]""").find(viewport)!!.groupValues[1].split(',').map { it.trim().toFloat() }
+
+        fun place(area: RectPx): RectPx {
+            fun x(at: Int) = used[0] + (at - screen[0]) * (used[2] - used[0]) / (screen[2] - screen[0])
+            fun y(at: Int) = used[1] + (at - screen[1]) * (used[3] - used[1]) / (screen[3] - screen[1])
+            val left = x(area.left); val top = y(area.top); val right = x(area.right); val bottom = y(area.bottom)
+            fun rect(l: Float, t: Float, r: Float, b: Float) = RectPx(l.roundToInt(), t.roundToInt(), r.roundToInt(), b.roundToInt())
+            return when (rotation) {
+                Surface.ROTATION_90 -> rect(width - bottom, left, width - top, right)
+                Surface.ROTATION_180 -> rect(width - right, height - bottom, width - left, height - top)
+                Surface.ROTATION_270 -> rect(top, height - right, bottom, height - left)
+                else -> rect(left, top, right, bottom)
+            }
         }
     }
 
@@ -440,8 +475,8 @@ object Phone {
     private const val OVERLAY = "RR2 Auto Farmer"
 
     /**
-     * Ngón tay của test phải mang mã thiết bị riêng như mọi màn hình cảm ứng. Cử chỉ của dịch vụ trợ năng mang mã 0; nếu ngón tay của
-     * test cũng mang mã 0 thì Android 11 coi hai bên là một, và cú nhấn trên cửa sổ nổi bị kéo đi theo ngón tay app đang dẫn hero.
+     * Trùng với mã thiết bị của cử chỉ do dịch vụ Trợ năng gửi. Đây là trường hợp khó nhất: ngón tay này không làm Android hủy cử chỉ
+     * đang chạy của app, và Android còn chuyển cử chỉ đó tới cửa sổ mà nó đang nhấn. Ngón tay thật thì khác, xem [TouchPanel].
      */
-    private const val TOUCH_SCREEN = 1
+    private const val TOUCH_SCREEN = 0
 }

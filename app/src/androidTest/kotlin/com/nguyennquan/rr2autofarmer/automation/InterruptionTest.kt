@@ -1,12 +1,18 @@
 package com.nguyennquan.rr2autofarmer.automation
 
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
+import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.testing.Evidence
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
 import com.nguyennquan.rr2autofarmer.testing.Phone
+import com.nguyennquan.rr2autofarmer.testing.Phone.area
 import com.nguyennquan.rr2autofarmer.testing.Scene
 import com.nguyennquan.rr2autofarmer.testing.Simulator
+import com.nguyennquan.rr2autofarmer.testing.TouchPanel
 import com.nguyennquan.rr2autofarmer.testing.await
 import com.nguyennquan.rr2autofarmer.testing.awaitTrue
 import org.junit.After
@@ -55,6 +61,32 @@ class InterruptionTest {
         assertTrue("còn chạm sau $delay ms", delay < 1_000)
         assertEquals(RunMode.NONE, rig.ui.mode); assertNull("phải ngừng ghi màn hình", rig.app.capture.geometry.value)
         awaitTrue("cửa sổ nổi biến mất") { !rig.app.overlay.isShown }
+    }
+
+    /** Cách cuối cùng để người dùng giành lại máy: ngón tay thật, giữa trận, trong lúc app liên tục đặt tay lên màn hình. */
+    @Test fun aRealFingerOnTheStopButtonEndsEverything() {
+        TouchPanel().use { panel ->
+            startLongBattle()
+            panel.press(await("nút dừng khẩn cấp trên cửa sổ nổi") { Phone.find(FarmCommand.EMERGENCY_STOP.label) }.area.center)
+            awaitTrue("phiên kết thúc khi ngón tay còn đặt", 5) { rig.ui.mode == RunMode.NONE && rig.app.capture.geometry.value == null }
+            assertEquals("đã dừng thì không chạm nữa", 0, rig.touchesDuring(3))
+            panel.lift()
+        }
+    }
+
+    /** Người dùng quệt tay vào game lúc app đang chơi: Android hủy cú chạm của app, và app nhìn lại rồi chơi tiếp. */
+    @Test fun aRealFingerOnTheGameOnlyInterruptsForAMoment() {
+        TouchPanel().use { panel ->
+            startLongBattle()
+            val screen = Phone.size
+            repeat(5) {
+                panel.tap(PointPx(screen.width * 0.5f, screen.height * 0.3f))
+                SystemClock.sleep(700)
+            }
+            assertEquals(RunMode.FARM, rig.ui.mode); assertNull("${rig.ui.engine.message}", rig.ui.engine.cause)
+            val before = Simulator.journal.touches
+            awaitTrue("app chơi tiếp", 30) { Simulator.journal.touches > before + 3 }
+        }
     }
 
     @Test fun pauseAndResumeFromTheOverlay() {
@@ -176,18 +208,17 @@ class InterruptionTest {
         assertEquals(0, rig.touchesDuring(5))
     }
 
-    /** Thứ che game có thể chính là cảnh báo pin yếu. Dùng mức pin đọc từ vài giây trước thì app nói sai lý do dừng. */
-    @Test fun theBatteryIsReadAgainWhileSomethingCoversTheGame() {
-        val device = rig.app.device
-        Phone.shell("cmd statusbar expand-notifications")
-        awaitTrue("game bị che") { !device.status().gameInForeground }
-        // Cho lần đọc trước hết hạn, để lần đọc ngay dưới đây chắc chắn là mới.
-        SystemClock.sleep(6_000)
-        device.status()
+    /** Mức pin nhớ từ vài giây trước làm app nói sai lý do dừng, hoặc không chịu chạy dù máy vừa được cắm sạc. */
+    @Test fun theBatteryLevelIsNeverAnOldOne() {
+        fun androidSays(percent: Int) = awaitTrue("Android báo pin còn $percent%") {
+            Phone.context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))!!.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) == percent
+        }
         weakenTheBattery()
-        // Android báo mức pin mới sau một thoáng.
-        SystemClock.sleep(500)
-        assertEquals(WEAK_PERCENT, device.status().batteryPercent)
+        androidSays(WEAK_PERCENT)
+        assertEquals(WEAK_PERCENT, rig.app.device.status().batteryPercent)
+        Phone.shell("dumpsys battery set level 80")
+        androidSays(80)
+        assertEquals(80, rig.app.device.status().batteryPercent)
     }
 
     private fun weakenTheBattery() {

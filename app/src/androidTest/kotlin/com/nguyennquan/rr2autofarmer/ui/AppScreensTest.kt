@@ -37,6 +37,8 @@ class AppScreensTest {
     }
 
     private fun go(place: Place) {
+        // Cấu hình màn hình còn đổi thì Android dựng lại app, và cú chạm rơi đúng lúc đó bị mất.
+        Phone.awaitSteadyDisplay()
         Phone.press(place.title)
         awaitTrue("mục ${place.title} được mở") { Phone.nodes().any { it.text?.toString() == place.title && it.isChosen } }
     }

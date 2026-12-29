@@ -51,6 +51,9 @@ internal class FarmSession(val settings: FarmSettings, val now: () -> Long, priv
     var loopOpen = false
     var fightSlot: Pair<SlotState, (Long) -> Unit>? = null
 
+    /** Đã chạy đủ thời gian người dùng đặt. Từ lúc này không tìm thêm đối thủ và không mở trận mới; trận đang đánh vẫn được đánh xong. */
+    val timeIsUp: Boolean get() = settings.maximumRuntimeMinutes > 0 && statistics.current.value.runtimeMs(now()) >= settings.maximumRuntimeMinutes * 60_000L
+
     fun debug(message: String) = logger(LogLevel.DEBUG, message)
     fun info(message: String) = logger(LogLevel.INFO, message)
     fun warn(message: String) = logger(LogLevel.WARNING, message)

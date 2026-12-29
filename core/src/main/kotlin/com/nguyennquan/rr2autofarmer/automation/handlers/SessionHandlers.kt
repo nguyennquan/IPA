@@ -90,7 +90,7 @@ internal object ResourceHandler : StateHandler {
             stats.consecutiveLosses >= settings.maximumConsecutiveLosses -> HaltCause.TOO_MANY_LOSSES
             settings.maximumBattles > 0 && stats.battles >= settings.maximumBattles -> HaltCause.BATTLE_LIMIT
             settings.pearlGoal > 0 && stats.earnedPearls >= settings.pearlGoal -> HaltCause.PEARL_GOAL
-            settings.maximumRuntimeMinutes > 0 && stats.runtimeMs(session.now()) >= settings.maximumRuntimeMinutes * 60_000L -> HaltCause.TIME_LIMIT
+            session.timeIsUp -> HaltCause.TIME_LIMIT
             settings.minimumFood > 0 && food != null && food < settings.minimumFood -> HaltCause.OUT_OF_FOOD
             else -> return null
         }

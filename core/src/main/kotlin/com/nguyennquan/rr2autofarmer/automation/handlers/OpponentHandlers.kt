@@ -93,6 +93,8 @@ internal object ValidateHandler : StateHandler {
             session.searchesForBattle++
             session.statistics.opponentSeen()
         }
+        // Tìm một nhà vừa sức có thể mất rất lâu, nên không chờ về lâu đài mới xét giờ.
+        if (session.timeIsUp) return Step.Halt(HaltCause.TIME_LIMIT, resumable = false)
         return when (val verdict = session.scanner.verdict()) {
             is OpponentVerdict.Accept -> {
                 session.unreadableStreak = 0

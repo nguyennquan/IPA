@@ -40,10 +40,11 @@ class Scenario(
     /** Thức ăn lúc đầu; mỗi trận tốn 120. */
     val food: Int = 9_000,
     /**
-     * Nghỉ bao lâu giữa hai lần vẽ. Emulator không có GPU phải vẽ bằng chính CPU mà app đang cần, nên mặc định không vẽ
-     * nhanh hết mức; 0 là vẽ ở mọi nhịp của màn hình.
+     * Nghỉ bao lâu giữa hai lần vẽ; 0 là vẽ ở mọi nhịp của màn hình. Emulator không có GPU phải vẽ bằng chính CPU mà app đang cần,
+     * điều không xảy ra trên điện thoại, nên mặc định vẽ thưa. Kịch bản không còn khi trình mô phỏng bị đóng rồi được mở lại, vì
+     * vậy nhịp này phải là mặc định chứ không thể để test đặt.
      */
-    val frameMs: Long = 50,
+    val frameMs: Long = 200,
 )
 
 /** Một trận đã xong: mất bao nhiêu giây, hero tới đâu trên con đường dài [length] đơn vị và còn bao nhiêu máu, từ 0 tới 1. */

@@ -227,6 +227,25 @@ class AutomationEngineIntegrationTest {
         assertEquals(3, e.stats.losses); assertEquals(0, e.stats.wins); assertEquals(0, e.stats.earnedPearls)
     }
 
+    @Test fun `once the time is up no further opponent is looked for and no battle is started`() = runTest {
+        // Hai mươi nhà quá mạnh kéo dài hơn một phút, sau đó mới tới một nhà vừa sức.
+        val g = game(cups = List(20) { 900 } + 100)
+        val e = engine(g, real.copy(maximumRuntimeMinutes = 1, maximumSearchesPerBattle = 1_000))
+        drive(e, 600_000)
+        assertEquals(HaltCause.TIME_LIMIT, e.now.cause); assertEquals(GameState.STOPPED, e.now.state)
+        assertEquals(emptyList<Int?>(), g.attackedCups)
+        val ran = e.stats.runtimeMs(testScheduler.currentTime)
+        assertTrue("chạy $ran ms", ran in 60_000..70_000)
+    }
+
+    @Test fun `a battle under way when the time is up is still finished and its rewards collected`() = runTest {
+        val g = SimulatedGame({ testScheduler.currentTime }, battleMs = 90_000)
+        val e = engine(g, real.copy(maximumRuntimeMinutes = 1))
+        drive(e, 600_000)
+        assertEquals(HaltCause.TIME_LIMIT, e.now.cause)
+        assertEquals(1, g.attackedCups.size); assertEquals(1, e.stats.wins); assertEquals(2, e.stats.chestsOpened); assertEquals(1, e.stats.loops)
+    }
+
     @Test fun `a fallen hero retreats instead of paying gems`() = runTest {
         val g = game().apply { heroFallsAt = 5_000 }
         val e = engine(g, real.copy(maximumBattles = 1))

@@ -256,14 +256,20 @@ class FloatingOverlay(context: Context) : OwnWindow {
             private set
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-            val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
-            val lifted = cancelled || event.actionMasked == MotionEvent.ACTION_UP
             val before = held
-            held = if (lifted) null else MotionEvent.obtain(event)
-            onFinger(!lifted)
-            // Cú chạm của app làm hệ thống hủy ngón tay người dùng, dù họ không rút lại cú nhấn. Tọa độ trong sự kiện hủy là
-            // của app, nên cú nhấn được hoàn tất ở chỗ ngón tay họ vừa ở.
-            val finished = before?.takeIf { cancelled && !dragging && it.pointerCount == 1 && appTouchedAt(event.eventTime) }?.apply { action = MotionEvent.ACTION_UP }
+            val action = event.actionMasked
+            // Phần sau của một cú nhấn đã được kết thúc ở dưới.
+            if (before == null && action != MotionEvent.ACTION_DOWN) return true
+            // Cú chạm của app làm hệ thống hủy ngón tay người dùng, dù họ không rút lại cú nhấn. Với ngón tay do phần mềm đặt, như
+            // khi điều khiển điện thoại từ máy tính, hệ thống lại không hủy mà chuyển luôn cử chỉ của app vào đây; mỗi cú nhấn có
+            // một thời điểm đặt xuống riêng nên phân biệt được. Dù cách nào thì tọa độ lúc này cũng là của app.
+            val interrupted = before != null && action != MotionEvent.ACTION_DOWN && appTouchedAt(event.eventTime) &&
+                (action == MotionEvent.ACTION_CANCEL || event.downTime != before.downTime)
+            val over = interrupted || action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+            held = if (over) null else MotionEvent.obtain(event)
+            onFinger(!over)
+            // Hoàn tất cú nhấn ở chỗ ngón tay họ vừa ở.
+            val finished = before?.takeIf { interrupted }?.apply { this.action = if (dragging || pointerCount > 1) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP }
             return super.dispatchTouchEvent(finished ?: event).also { before?.recycle() }
         }
 
