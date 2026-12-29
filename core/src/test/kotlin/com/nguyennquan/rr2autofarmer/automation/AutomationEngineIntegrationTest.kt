@@ -472,6 +472,27 @@ class AutomationEngineIntegrationTest {
         }
     }
 
+    @Test fun `while the user holds the app's own window over a figure the app waits instead of giving up`() = runTest {
+        for (hidden in listOf(SimulatedGame.Cover(price = true, noticed = true), SimulatedGame.Cover(number = NumberField.OPPONENT_TROPHIES, noticed = true))) {
+            val g = game().apply { cover = hidden; heldUntilMs = Long.MAX_VALUE }
+            val e = engine(g, real.copy(maximumBattles = 1))
+            drive(e, 300_000) {
+                while (g.screen != ScreenKind.OPPONENT) kotlinx.coroutines.delay(100)
+                kotlinx.coroutines.delay(8_000)
+                g.heldUntilMs = 0
+            }
+            assertEquals("$hidden ${e.now.message}", HaltCause.BATTLE_LIMIT, e.now.cause); assertEquals("$hidden", listOf<Int?>(100), g.attackedCups)
+            assertEquals("$hidden", 0, e.stats.skipped); assertEquals("$hidden", 0, e.stats.recognitionErrors); assertEquals("$hidden", 0, e.stats.blockedActions)
+        }
+    }
+
+    @Test fun `a screen too small for the app's own window ends with a reason and not in silence`() = runTest {
+        val g = game().apply { cover = SimulatedGame.Cover(price = true, noticed = true); alwaysInTheWay = true }
+        val e = engine(g, real.copy(maximumBattles = 1))
+        drive(e, 120_000)
+        assertEquals(HaltCause.UNSAFE_BUTTON, e.now.cause); assertEquals(emptyList<Int?>(), g.attackedCups)
+    }
+
     @Test fun `a chest under the app's own window is uncovered and opened like the others`() = runTest {
         val g = game(chests = 3, trapAt = 3).apply { chestUnderFirstPlace = 1 }
         val e = engine(g, real.copy(maximumBattles = 1))
@@ -479,6 +500,37 @@ class AutomationEngineIntegrationTest {
         assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
         assertEquals("mở đủ ba rương", 3, e.stats.chestsOpened)
         assertEquals("chỉ dời một lần", listOf(ScreenKind.CHAMBER_OF_FORTUNE), g.movedAwayOn.filter { it == ScreenKind.CHAMBER_OF_FORTUNE })
+    }
+
+    @Test fun `pearls are counted although the app's own window made way for a chest`() = runTest {
+        val g = game().apply { chestUnderFirstPlace = 0; numberUnderSecondPlace = NumberField.PEARLS }
+        val e = engine(g, real.copy(maximumBattles = 3))
+        drive(e, 900_000)
+        assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause); assertEquals(3, e.stats.wins); assertEquals(6, e.stats.chestsOpened)
+        assertEquals("ba trận, mỗi trận 4 ngọc tím", 12, e.stats.earnedPearls); assertEquals(112, e.stats.currentPearls)
+    }
+
+    @Test fun `the food limit is not judged by the amount of an earlier visit`() = runTest {
+        val g = game().apply { chestUnderFirstPlace = 0; numberUnderSecondPlace = NumberField.FOOD }
+        val e = engine(g, real.copy(maximumBattles = 3, minimumFood = 200))
+        drive(e, 900_000) {
+            while (g.attackedCups.isEmpty()) kotlinx.coroutines.delay(500)
+            g.food = 80
+        }
+        assertEquals(HaltCause.OUT_OF_FOOD, e.now.cause); assertEquals(1, e.stats.battles)
+    }
+
+    @Test fun `an amount that cannot be read again is reported and not passed off as today's`() = runTest {
+        val g = game()
+        val e = engine(g, real.copy(maximumBattles = 2))
+        drive(e, 600_000) {
+            while (g.attackedCups.isEmpty()) kotlinx.coroutines.delay(500)
+            g.unreadable = NumberField.PEARLS
+        }
+        assertEquals("không vì thế mà dừng", HaltCause.BATTLE_LIMIT, e.now.cause)
+        val warnings = logs.filter { it.level == LogLevel.WARNING && "ngọc tím" in it.message }
+        assertEquals("mỗi lần về lâu đài một lời: $warnings", 2, warnings.size); assertTrue(warnings.toString(), warnings.all { "100" in it.message })
+        assertEquals(0, e.stats.earnedPearls)
     }
 
     @Test fun `the app's own window leaves the troop slots when a battle starts`() = runTest {

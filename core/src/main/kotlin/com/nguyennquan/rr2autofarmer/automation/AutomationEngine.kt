@@ -83,6 +83,7 @@ class AutomationEngine(
     private var noFrameSinceMs: Long? = null
     private var homeSinceMs: Long? = null
     private var awaySinceMs: Long? = null
+    private var hidingSinceMs: Long? = null
     private var battleFrameMs = 0L
     private var lastDryRun = "" to Long.MIN_VALUE / 2
     private var wouldHalt: Step.WouldHalt? = null
@@ -191,7 +192,7 @@ class AutomationEngine(
         handler.request(session, current)?.let { request ->
             val seen = observer.observe(request) ?: return waitForFrame()
             remember(seen)
-            if (seen.mustSee.isNotEmpty() && session.uncover("những chỗ phải thấy", seen.mustSee)) return delay(tickMs(current))
+            if (isHiding(seen)) return delay(tickMs(current))
             uncoverScreen(seen.screen, current)
         }
         val limitMs = StatePolicies.of(current).timeoutMs
@@ -420,6 +421,20 @@ class AutomationEngine(
         session.unknownSinceMs = if (seen.screen in unclear) session.unknownSinceMs ?: now() else null
     }
 
+    /**
+     * Cửa sổ nổi đang che một chỗ phải thấy: dời nó đi, hoặc chờ nếu người dùng đang cầm nó. Quá lâu mà vẫn che thì làm tiếp với
+     * những gì thấy được, và con số bị che là con số không đọc được.
+     */
+    private fun isHiding(seen: ScreenObservation): Boolean {
+        if (seen.mustSee.isEmpty()) {
+            hidingSinceMs = null
+            return false
+        }
+        session.uncover("những chỗ phải thấy", seen.mustSee)
+        val since = hidingSinceMs ?: now().also { hidingSinceMs = it }
+        return now() - since < HIDING_LIMIT_MS
+    }
+
     /** Lúc game đang tải hoặc đang tìm đối thủ thì màn hình lạ là bình thường, nên chờ lâu hơn rồi mới nghi cửa sổ nổi. */
     private fun uncoverScreen(screen: ScreenKind, state: GameState) {
         val since = session.unknownSinceMs ?: return
@@ -476,6 +491,9 @@ class AutomationEngine(
         const val MAX_RECOVERY_STREAK = 6
         const val COVERED_MS = 2_000L
         const val COVERED_WHILE_BUSY_MS = 8_000L
+
+        /** Dài hơn quãng nghỉ của cửa sổ nổi sau lần cuối người dùng chạm vào nó, vì trước đó nó không tự dời. */
+        const val HIDING_LIMIT_MS = 12_000L
         val busyStates = setOf(
             GameState.WAIT_LOADING, GameState.WAIT_SERVER_CONNECTION, GameState.WAIT_RESOURCE_DOWNLOAD, GameState.SEARCH_OPPONENT, GameState.WAIT_BATTLE_LOADING,
         )

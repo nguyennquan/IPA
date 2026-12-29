@@ -12,6 +12,7 @@ import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.UiElement
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -174,6 +175,28 @@ class RewardLogicTest {
         val t = ResourceTracker(0.8f)
         repeat(2) { t.see(100) }; repeat(2) { t.see(10) }; repeat(2) { t.see(100) }
         assertEquals(0, t.earnedPearls)
+    }
+
+    @Test fun `an amount is current only when it was read again in this visit`() {
+        val t = ResourceTracker(0.8f)
+        repeat(2) { t.see(100) }
+        assertTrue(t.isFresh(NumberField.PEARLS))
+        t.beginVisit()
+        assertFalse(t.isFresh(NumberField.PEARLS)); assertEquals("số cũ vẫn được nhớ", 100, t.current(NumberField.PEARLS))
+        t.see(100)
+        assertFalse("mới thấy một lần", t.isFresh(NumberField.PEARLS))
+        t.see(100)
+        assertTrue(t.isFresh(NumberField.PEARLS)); assertEquals(0, t.earnedPearls)
+    }
+
+    @Test fun `a drop is believed only after enough looks in the same visit`() {
+        val t = ResourceTracker(0.8f)
+        repeat(2) { t.see(100) }; repeat(3) { t.see(40) }
+        t.beginVisit()
+        repeat(3) { t.see(40) }
+        assertFalse(t.isFresh(NumberField.PEARLS)); assertEquals(100, t.current(NumberField.PEARLS))
+        t.see(40)
+        assertTrue(t.isFresh(NumberField.PEARLS)); assertEquals(40, t.current(NumberField.PEARLS))
     }
 
     @Test fun `unknown resources stay unknown`() {

@@ -106,12 +106,12 @@ internal class GameScreen(val size: FrameSize, private val art: Art, seed: Int =
     }
 
     /** Một thanh tài nguyên ở lâu đài: các thanh cao 61 xếp dọc từ góc trên trái, icon bên trái, số cỡ 20 bên phải. */
-    fun balance(row: Int, id: IconId, amount: String, seenAs: String? = amount, moment: Int = this.moment) {
+    fun balance(row: Int, id: IconId, amount: String, seenAs: String? = amount, moment: Int = this.moment): RectPx {
         val top = 10f + row * 61
         panel(10f, top + 14, 210f, top + 48, Scalar(44.0, 40.0, 62.0))
         val side = if (id == IconId.FOOD) 57.6f else 64f
         icon(id, 10f + (61 - side).coerceAtLeast(0f) / 2, top + maxOf(side, 61f) / 2, side, moment)
-        text(amount, 82f, top + 33.5f, 20f, seenAs)
+        return text(amount, 82f, top + 33.5f, 20f, seenAs)
     }
 
     /**
@@ -134,6 +134,24 @@ internal class GameScreen(val size: FrameSize, private val art: Art, seed: Int =
         }
         priced("NEW ENEMY", IconId.GOLD, "75", left + 100, 440f, width = 270f)
         priced("ATTACK!", IconId.FOOD, "120", left + 310, 440f, width = 130f)
+    }
+
+    /** Cup của chính người chơi trên màn hình lâu đài, vẽ sáng rõ như khi game không phủ tối nó phía sau hộp thoại. */
+    fun ownTrophies(amount: String) {
+        icon(IconId.TROPHY, width / 2 + 280, 30f, 52f)
+        text(amount, width / 2 + 342, 30f, 20f)
+    }
+
+    /**
+     * Cửa sổ nổi của app đè lên [area]: nền tối, trên đó có một con số của chính app. OCR không còn thấy gì nằm dưới nó,
+     * chỉ còn thấy phần chữ ló ra bên trái mà [leftOver] cho biết.
+     */
+    fun cover(area: RectPx, own: String = "27", leftOver: TextLine? = null): RectPx {
+        Imgproc.rectangle(rgb, Point(area.left.toDouble(), area.top.toDouble()), Point(area.right - 1.0, area.bottom - 1.0), Scalar(24.0, 16.0, 40.0), -1)
+        lines.removeAll { it.bounds.intersects(area) }
+        leftOver?.let(lines::add)
+        text(own, (area.left / unit) + 12, area.center.y / unit, 20f)
+        return area
     }
 
     /** Khung của số cup đối thủ vừa vẽ. */

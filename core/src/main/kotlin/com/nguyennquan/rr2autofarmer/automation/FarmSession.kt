@@ -62,8 +62,12 @@ internal class FarmSession(val settings: FarmSettings, val now: () -> Long, priv
      * Cửa sổ nổi có thể đang che [what], hoặc chắc chắn đang che một phần của [needed]. Trả về `true` nếu vừa dời nó đi: khi đó
      * phải nhìn lại, chưa tính là lỗi.
      */
-    fun uncover(what: String, needed: List<RectPx> = emptyList()): Boolean = clearView(needed).also { moved ->
+    fun uncover(what: String, needed: List<RectPx> = emptyList()): Boolean {
+        // Khi đã biết đích xác chỗ bị che thì engine dời cửa sổ theo chỗ đó; đưa nó về mép trái nữa chỉ làm nó chạy qua chạy lại.
+        if (needed.isEmpty() && !observation?.mustSee.isNullOrEmpty()) return false
+        val moved = clearView(needed)
         if (moved) info("Thu nhỏ cửa sổ nổi và ${if (needed.isEmpty()) "đưa về mép trái" else "dời đi"} để không che $what")
+        return moved
     }
 
     /** Đã nhấn "Kẻ thù mới" với đối thủ [key]; chỉ tính là bỏ qua khi đối thủ khác thực sự hiện ra. */

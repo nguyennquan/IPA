@@ -14,6 +14,7 @@ class ResourceTracker(private val minConfidence: Float) {
         var gained = 0
         var candidate: Int? = null
         var seen = 0
+        var fresh = false
     }
 
     private val tracks = HashMap<NumberField, Track>()
@@ -22,6 +23,16 @@ class ResourceTracker(private val minConfidence: Float) {
 
     fun initial(field: NumberField): Int? = tracks[field]?.initial
     fun current(field: NumberField): Int? = tracks[field]?.current
+
+    /** [current] đã được đọc lại trong lần vào lâu đài này, chứ không phải còn nhớ từ lần trước. */
+    fun isFresh(field: NumberField): Boolean = tracks[field]?.fresh == true
+
+    /** Vừa về lại lâu đài: số cũ vẫn giữ nhưng không còn chắc là đúng nữa. */
+    fun beginVisit() = tracks.values.forEach {
+        it.candidate = null
+        it.seen = 0
+        it.fresh = false
+    }
 
     fun offer(numbers: Map<NumberField, NumberReading>) {
         for (field in FIELDS) numbers[field]?.let { offer(tracks.getOrPut(field, ::Track), it) }
@@ -36,9 +47,10 @@ class ResourceTracker(private val minConfidence: Float) {
         track.seen = if (value == track.candidate) track.seen + 1 else 1
         track.candidate = value
         val before = track.current
-        if (value == before || track.seen < requiredFrames(before, value)) return
+        if (track.seen < requiredFrames(before, value)) return
         if (before == null) track.initial = value else if (value > before) track.gained += value - before
         track.current = value
+        track.fresh = true
     }
 
     private fun requiredFrames(before: Int?, value: Int): Int =

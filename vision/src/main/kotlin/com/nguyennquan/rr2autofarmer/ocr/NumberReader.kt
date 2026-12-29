@@ -27,6 +27,9 @@ internal class NumberReader(private val text: TextReader, private val digits: Di
         val fromText = token?.let { CupTextParser.parse(it.text) }
         val fromFont = font?.text?.let(CupTextParser::parse)
         val agrees get() = fromText != null && fromText == fromFont
+
+        /** Khung chữ số, nới ra mỗi bên một chữ số nữa. */
+        val place = listOfNotNull(token?.bounds, font?.bounds).takeIf { it.isNotEmpty() }?.union()?.let { it.expand(it.height, it.height / 2) }
     }
 
     /**
@@ -35,12 +38,20 @@ internal class NumberReader(private val text: TextReader, private val digits: Di
      */
     suspend fun read(scene: Scene, area: RectPx, near: PointPx = area.center, icon: RectPx? = null, strict: Boolean = false): NumberReading? {
         val zone = area.clampTo(scene.frame.size)
+        val best = bestLook(scene, zone, near, icon)
+        icon?.let(scene::shows)
+        // Chữ số nằm trong cửa sổ nổi là của chính app, còn chữ số sát mép nó có thể chưa phải chữ số cuối: "1250" bị che mất số 0
+        // thì cả hai bộ đọc cùng thấy 125.
+        return if (scene.shows(best.place ?: zone)) combine(best, strict) else null
+    }
+
+    private suspend fun bestLook(scene: Scene, zone: RectPx, near: PointPx, icon: RectPx?): Look {
         val glance = look(scene, scene.lines, zone, near, icon)
-        if (glance.agrees || digits == null && glance.token != null) return combine(glance, strict)
+        if (glance.agrees || digits == null && glance.token != null) return glance
         // OCR đọc cả màn hình một lượt nên dễ sai với chữ nhỏ và chữ dính icon: đọc lại riêng phần bên cạnh icon.
         val spot = if (icon == null) zone else zone.beside(icon, near = zone.center)
         val closer = look(scene, text.read(scene.frame.rgb, spot), zone, near, icon)
-        return combine(if (closer.agrees || glance.token == null) closer else glance, strict)
+        return if (closer.agrees || glance.token == null) closer else glance
     }
 
     private fun look(scene: Scene, lines: List<TextLine>, zone: RectPx, near: PointPx, icon: RectPx?): Look {

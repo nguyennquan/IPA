@@ -5,6 +5,8 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
+import com.nguyennquan.rr2autofarmer.core.FrameSize
+import com.nguyennquan.rr2autofarmer.core.GameUiScale
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.testing.Evidence
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
@@ -102,6 +104,27 @@ class InterruptionTest {
         val before = Simulator.journal.touches
         awaitTrue("app chơi tiếp", 30) { Simulator.journal.touches > before + 3 }
         assertEquals("số liệu của phiên còn nguyên", searched, rig.ui.stats.searched)
+    }
+
+    /**
+     * Lúc về lại lâu đài, số ngọc tím nằm dưới cửa sổ nổi vì người dùng đã kéo nó tới đó; nó cũng tự tới đó khi nhường chỗ cho
+     * một chiếc rương. Icon và chữ số đầu vẫn ló ra, nên đọc vội sẽ được một con số khác.
+     */
+    @Test fun pearlsUnderTheOverlayAreStillCounted() {
+        Simulator.start(Scene.CASTLE) { putIntArray("cups", intArrayOf(900)) }
+        rig.markChests()
+        rig.start()
+        awaitTrue("đọc được số ngọc tím ban đầu", 60) { rig.ui.stats.currentPearls == Simulator.START_PEARLS }
+        Simulator.interrupt(Scene.CHAMBER)
+        awaitTrue("mở được một rương", 60) { Simulator.journal.chests > 0 }
+
+        val screen = Phone.size; val unit = GameUiScale.pixelsPerUnit(FrameSize(screen.width, screen.height))
+        val window = rig.app.overlay.hiddenAreas().first(); val secondDigit = PointPx(SECOND_DIGIT_X * unit, PEARLS_Y * unit)
+        Phone.drag(window.center, PointPx(secondDigit.x + window.width / 2f, secondDigit.y), steps = 30)
+        awaitTrue("cửa sổ nổi che từ chữ số thứ hai", 10) { rig.app.overlay.hiddenAreas().any { it.contains(PointPx(secondDigit.x + 4, secondDigit.y)) } }
+        awaitTrue("đếm ngọc tím của rương vừa mở", 60) { rig.ui.stats.currentPearls == Simulator.journal.pearls }
+        assertEquals("số ngọc trong game", Simulator.START_PEARLS + Simulator.CHEST_PEARLS, Simulator.journal.pearls)
+        assertEquals("số ngọc kiếm được", Simulator.CHEST_PEARLS, rig.ui.stats.earnedPearls)
     }
 
     @Test fun switchingAppsStopsEveryTouch() {
@@ -258,5 +281,9 @@ class InterruptionTest {
     private companion object {
         /** Thấp hơn mức dừng mặc định. */
         const val WEAK_PERCENT = 10
+
+        /** Chỗ của số ngọc tím ở lâu đài, tính bằng đơn vị UI của game. */
+        const val SECOND_DIGIT_X = 94
+        const val PEARLS_Y = 165
     }
 }

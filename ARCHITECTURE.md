@@ -94,8 +94,9 @@ Sơ đồ chỉ vẽ đường đi bình thường. Trong trận, `IN_BATTLE` đ
 ## Chọn đối thủ
 
 1. `OpponentReader` đọc con số bằng hai cách độc lập: OCR (ML Kit) và so khớp từng chữ số với font của chính game (`DigitReader`). Khi hai cách chưa khớp, `NumberReader` phóng to riêng con số đó cho OCR đọc lại một lần. Vẫn khác nhau thì độ tin cậy bị hạ xuống dưới mọi ngưỡng cho phép.
-2. `OpponentValidator` chỉ kết luận khi nhiều khung hình khác nhau (mặc định 3) cùng cho một số.
-3. Kết luận có đúng ba loại: đánh, bỏ qua, đọc lại. Đọc lại quá số lần cho phép thì bỏ qua.
+2. Cup của đối thủ là số cạnh chiếc cúp ngay trên nhãn phần thưởng. Cup của chính người chơi ở lâu đài phía sau cũng dùng hình chiếc cúp đó nhưng lớn hơn, nên bị loại theo cỡ. Không thấy chiếc cúp ở hàng tên thì coi như chưa đọc được, và nếu cửa sổ nổi đang nằm ở khoảng đó thì nó phải tránh đi.
+3. `OpponentValidator` chỉ kết luận khi nhiều khung hình khác nhau (mặc định 3) cùng cho một số.
+4. Kết luận có đúng ba loại: đánh, bỏ qua, đọc lại. Đọc lại quá số lần cho phép thì bỏ qua.
 
 Không có đường nào biến "không đọc được" thành 0: kiểu dữ liệu của lần đọc là `Int?`, và `null` không bao giờ được so với khoảng cup.
 
@@ -122,7 +123,7 @@ Bốn thiết lập `AllowPremiumCurrencySpending`, `AllowPaidChest`, `AllowPaid
 5. `TextScale` chọn cỡ ảnh đưa vào OCR theo đơn vị giao diện của game, để chữ nhỏ nhất vẫn đủ lớn ở mọi độ phân giải.
 6. `LabelFinder` tìm nhãn tiếng Anh và tiếng Việt trong kết quả OCR, chịu được lỗi nhỏ.
 7. `ScreenClassifier` kết hợp chữ và biểu tượng thành một trong các loại màn hình, kèm độ tin cậy.
-8. Vùng bị cửa sổ nổi che được đánh dấu là không nhìn thấy, không đoán.
+8. Vùng bị cửa sổ nổi che được đánh dấu là không nhìn thấy, không đoán. Con số nào bị cửa sổ chạm vào, hoặc nằm sát nó, thì coi như chưa đọc được: "1250" mất chữ số cuối trông y hệt "125", và cả hai cách đọc số đều sẽ đồng ý là 125. Giá bị che là "chưa rõ giá", không phải "không mất tiền". Tên đối thủ bị che một nửa thì không dùng để phân biệt đối thủ.
 
 `Mat` tạm nằm trong `matScope` và được giải phóng ngay cả khi có exception.
 
@@ -143,11 +144,13 @@ Game không có auto battle, và app không có bản đồ. Điều app biết,
 - `CaptureGeometry` tính phần nào của ảnh là màn hình lúc này (Android giữ đúng tỷ lệ và đặt vào giữa), và đổi tọa độ khung hình sang tọa độ màn hình.
 - `FarmForegroundService` có kiểu `mediaProjection`. Mỗi lần bắt đầu cần một lần đồng ý mới của người dùng.
 - `FloatingOverlay` là cửa sổ kiểu `TYPE_ACCESSIBILITY_OVERLAY` thuộc dịch vụ Trợ năng. Khi app sắp chạm vào chỗ cửa sổ đang nằm, cửa sổ tự dời đi trước. Chỗ nằm ban đầu ở giữa mép trái, giữa thanh tài nguyên và các ô quân của game, bên trong phần màn hình không bị camera khoét mất.
-- Khi không nhận ra màn hình, không đọc được số hoặc giá, và khi trận bắt đầu, engine gọi `ScreenObserver.clearView()` để cửa sổ nổi thu nhỏ và về chỗ ban đầu, rồi mới nhìn lại và mới tính là lỗi. Nếu biết chắc cửa sổ đang che thứ gì, như một cái rương đã khoanh vùng (`ScreenObservation.mustSee`), app đưa vùng đó vào `clearView` để cửa sổ sang chỗ gần nhất không che nó. Người dùng vừa chạm vào cửa sổ thì nó đứng yên thêm 8 giây.
+- Khi không nhận ra màn hình, không đọc được số hoặc giá, và khi trận bắt đầu, engine gọi `ScreenObserver.clearView()` để cửa sổ nổi thu nhỏ và về chỗ ban đầu, rồi mới nhìn lại và mới tính là lỗi. Nếu biết chắc cửa sổ đang che thứ gì (`ScreenObservation.mustSee`), như một con số, một cái giá hay một cái rương đã khoanh vùng, app đưa vùng đó vào `clearView` để cửa sổ sang chỗ gần nhất không che nó.
+- Người dùng vừa chạm vào cửa sổ thì nó đứng yên thêm 8 giây. Trong lúc đó engine chờ, không tính là lỗi, nhưng không chờ quá 12 giây: sau đó con số bị che được xử lý như con số không đọc được.
+- Về tới lâu đài, `ResourceTracker` coi mọi số dư là cũ cho tới khi đọc lại được trong chính lần đó. Nếu chỉ dùng số đã nhớ thì ngọc tím vừa kiếm được không được cộng, mà cũng không ai biết là nó chưa được đọc.
 - App phải biết chính xác cửa sổ nằm đâu, vì chữ nằm dưới cửa sổ bị bỏ qua. Từ Android 11, cửa sổ xin hệ thống đừng tự nhường chỗ cho thanh nào (`fitInsetsTypes = 0`), nên nó nằm đúng tọa độ đã xin và app dùng thẳng tọa độ đó. Không hỏi lại `View`: khi cửa sổ vừa hiện đã phải dời, Android 13 trở lên có lúc gửi muộn vị trí cũ và không sửa lại.
 - Khi thu nhỏ, cửa sổ có cỡ cố định và ô dừng khẩn cấp luôn ở một chỗ, dù tên trạng thái dài ngắn khác nhau. Ô đó tác dụng ngay khi ngón tay chạm xuống. Cửa sổ có cờ `FLAG_SPLIT_TOUCH`; thiếu nó thì Android bỏ cú bấm của người dùng trong lúc một ngón khác đang tì lên game.
 - Android hủy mọi ngón tay đang đặt trên màn hình khi một cử chỉ mới bắt đầu, kể cả ngón của người dùng đang nhấn Dừng. Vì vậy `GestureDispatcher` chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game. Nếu hai bên vẫn trùng đúng một lúc, cửa sổ nổi tự hoàn tất cú bấm của người dùng.
-- Ngón tay do phần mềm đặt, như khi điều khiển điện thoại từ máy tính, thì khác ngón tay thật: Android không hủy cử chỉ đang chạy của app, mà có lúc chuyển phần sau của cử chỉ đó cho chính cửa sổ nổi. Mỗi cú nhấn có một thời điểm đặt xuống riêng (`MotionEvent.downTime`), nên cửa sổ nhận ra cử chỉ của app, không để nó kéo mình đi, và hoàn tất cú bấm của người dùng tại chỗ.
+- Ngón tay do phần mềm đặt, như khi điều khiển điện thoại từ máy tính, thì khác ngón tay thật: Android không hủy cử chỉ đang chạy của app, mà có lúc chuyển phần sau của cử chỉ đó cho chính cửa sổ nổi. Cửa sổ nhận ra cử chỉ của app bằng hai dấu hiệu: mỗi cú nhấn có một thời điểm đặt xuống riêng (`MotionEvent.downTime`), và Android 13, 14 đánh dấu sự kiện do dịch vụ Trợ năng gửi. Phải có dấu thứ hai, vì khi app đang tì hai ngón, Android 14 tách một ngón ra và gán cho nó thời điểm của cú nhấn có sẵn. Nhận ra rồi thì cửa sổ không để cử chỉ đó kéo mình đi, và hoàn tất cú bấm của người dùng tại chỗ.
 
 ## Kiểm tra nhận diện
 

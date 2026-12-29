@@ -88,7 +88,8 @@ class StabilityTest {
         // Phiên hỏng giữa chừng thì số đo tới lúc đó càng cần, nên ghi lại trước rồi mới xét.
         val told = rig.ui.stats
         val ending = "Chạy ${(SystemClock.elapsedRealtime() - started) / 60_000} phút, kết thúc ở ${rig.ui.engine.state} vì ${rig.ui.engine.cause} ${rig.ui.engine.message}\n" +
-            "${told.battles} trận, ${told.wins} thắng, ${told.chestsOpened} rương, ${told.earnedPearls} ngọc tím, ${told.loops} vòng, ${told.recoveries} lần khôi phục, ${told.recognitionErrors} lỗi nhận diện\n" +
+            "${told.battles} trận, ${told.wins} thắng, ${told.chestsOpened} rương, ${told.loops} vòng, ${told.recoveries} lần khôi phục, ${told.recognitionErrors} lỗi nhận diện\n" +
+            "Ngọc tím: app đếm được ${told.earnedPearls}, đọc lần cuối ${told.currentPearls}, trong game đang có ${Simulator.journal.pearls}\n" +
             "Sự cố được chen vào: ${troubles.joinToString()}"
         Evidence.write(
             "do-on-dinh.csv",
@@ -102,6 +103,11 @@ class StabilityTest {
         assertEquals(emptyList<String>(), Simulator.journal.forbidden)
         // Một đối thủ có thể đã được duyệt ngay trước khi hết giờ.
         attacksInTime?.let { assertTrue("hết giờ mà còn mở thêm ${Simulator.journal.attackedCups.size - it} trận", Simulator.journal.attackedCups.size <= it + 1) }
+        // Trình mô phỏng bắt đầu lại từ số ngọc ban đầu khi bị đóng, nên tổng cả phiên chỉ tính được theo số trận thắng. Mỗi sự cố có
+        // thể làm mất phần thưởng của trận đang dở.
+        assertEquals("ngọc tím app đọc được ở lâu đài", Simulator.journal.pearls, told.currentPearls)
+        val most = told.wins * Simulator.CHEST_PEARLS
+        assertTrue("đếm được ${told.earnedPearls} ngọc tím sau ${told.wins} trận thắng", told.earnedPearls in most - troubles.size * Simulator.CHEST_PEARLS..most)
         val stuck = samples.zipWithNext().runningFold(0L) { idle, (a, b) -> if (b.battles == a.battles) idle + b.second - a.second else 0 }.max()
         assertTrue("có lúc $stuck giây không xong trận nào", stuck < 300)
         assertTrue("bộ nhớ native tăng ${growth { it.nativeMb }} MB", growth { it.nativeMb } < 25); assertTrue("bộ nhớ Java tăng ${growth { it.javaMb }} MB", growth { it.javaMb } < 25)

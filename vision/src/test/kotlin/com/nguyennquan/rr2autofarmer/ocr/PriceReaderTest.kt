@@ -14,6 +14,7 @@ import com.nguyennquan.rr2autofarmer.vision.IconId
 import com.nguyennquan.rr2autofarmer.vision.Scene
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Giá trên nút, với nút dựng đúng cỡ và khoảng cách trong mã của game. */
@@ -24,10 +25,13 @@ class PriceReaderTest {
     private var frameId = 0L
 
     /** [closer] là những gì OCR đọc được khi chỉ nhìn riêng một vùng nhỏ. */
-    private fun GameScreen.price(label: RectPx, art: Art = DrawnArt, closer: List<TextLine> = emptyList()): Cost = runBlocking {
+    private fun GameScreen.price(label: RectPx, art: Art = DrawnArt, closer: List<TextLine> = emptyList(), hidden: List<RectPx> = emptyList()): Cost = runBlocking {
         val numbers = NumberReader({ _, _ -> closer }, art.digits, requireTwoReaders = true)
-        PriceReader(IconFinder(art.icons), numbers).onButton(Scene(Frame(++frameId, frameId, rgb), lines), label).cost
+        val scene = Scene(Frame(++frameId, frameId, rgb, hidden), lines)
+        PriceReader(IconFinder(art.icons), numbers).onButton(scene, label).cost.also { mustSee = scene.mustSee }
     }
+
+    private var mustSee = emptyList<RectPx>()
 
     @Test fun `prices are read at every resolution`() {
         for (size in sizes) {
@@ -67,6 +71,26 @@ class PriceReaderTest {
         val screen = GameScreen(sizes.first(), DrawnArt)
         val label = screen.priced("GET IT", IconId.PAUSE, "75", 480f, 300f, seenAs = null)
         assertEquals(Cost.Unknown, screen.price(label))
+    }
+
+    @Test fun `a price under the app's own window is unknown and not nothing`() {
+        for (size in sizes) {
+            val screen = GameScreen(size, DrawnArt)
+            val label = screen.priced("CONTINUE", IconId.GEM, "5", 480f, 300f)
+            val window = screen.cover(RectPx(label.left - 200, label.bottom + 4, label.right + 200, label.bottom + label.height * 6), own = "")
+            assertEquals("$size", Cost.Unknown, screen.price(label, hidden = listOf(window)))
+            assertTrue("$size: $mustSee", mustSee.any(window::intersects))
+        }
+    }
+
+    @Test fun `a button away from the app's own window keeps its price`() {
+        for (size in sizes) {
+            val screen = GameScreen(size, DrawnArt)
+            val label = screen.priced("NEW ENEMY", IconId.GOLD, "75", 480f, 300f)
+            val window = screen.cover(RectPx(0, label.top, label.left - label.height * 12, label.bottom + label.height))
+            assertEquals("$size", Cost.Gold(75), screen.price(label, hidden = listOf(window)))
+            assertEquals("$size", emptyList<RectPx>(), mustSee)
+        }
     }
 
     @Test fun `a plain button has no price even next to one that has`() {

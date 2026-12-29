@@ -18,29 +18,58 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.lang.ref.WeakReference
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Tám màn hình của app, cầm dọc và cầm ngang. */
 class AppScreensTest {
     private val app get() = Phone.context.container
     private lateinit var before: FarmSettings
 
+    /** Mỗi lần Android dựng màn hình của app, kể cả dựng lại vì cấu hình đổi. */
+    private val built = CopyOnWriteArrayList<WeakReference<Activity>>()
+    private val watcher = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, state: Bundle?) { if (activity is MainActivity) built += WeakReference(activity) }
+        override fun onActivityStarted(activity: Activity) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
     @Before fun open() {
+        (Phone.context as Application).registerActivityLifecycleCallbacks(watcher)
         Phone.wake()
         before = runBlocking { app.settings.current() }
         Phone.open(Phone.context.packageName)
     }
 
     @After fun leave() {
+        (Phone.context as Application).unregisterActivityLifecycleCallbacks(watcher)
         runBlocking { app.settings.update { before } }
         Phone.restoreDisplay()
         Phone.home()
     }
 
+    private fun isOpen(place: Place) = Phone.nodes().any { it.text?.toString() == place.title && it.isChosen }
+
+    /**
+     * Nếu cấu hình máy đổi và Android dựng lại màn hình đúng lúc bấm thì cú chạm rơi vào màn hình cũ, người dùng sẽ bấm lại. Chỉ khi
+     * đó test mới được bấm lại, và phải ghi lại nguyên nhân.
+     */
     private fun go(place: Place) {
-        // Cấu hình màn hình còn đổi thì Android dựng lại app, và cú chạm rơi đúng lúc đó bị mất.
         Phone.awaitSteadyDisplay()
+        val screens = built.size
         Phone.press(place.title)
-        awaitTrue("mục ${place.title} được mở") { Phone.nodes().any { it.text?.toString() == place.title && it.isChosen } }
+        try {
+            awaitTrue("mục ${place.title} được mở") { isOpen(place) || built.size > screens }
+            if (isOpen(place)) return
+            Evidence.write("cham-muc-${place.name.lowercase()}-khi-man-hinh-duoc-dung-lai.txt", Phone.systemStory("MainActivity"))
+            Phone.press(place.title)
+            awaitTrue("mục ${place.title} được mở sau khi màn hình được dựng lại") { isOpen(place) }
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}\n${Phone.systemStory("MainActivity")}\n${Phone.touchSystem()}", e)
+        }
     }
 
     @Test fun everyScreenOpensUprightAndSideways() {
@@ -58,7 +87,7 @@ class AppScreensTest {
         Phone.hold(upright = true)
         go(Place.STATISTICS)
         Phone.hold(upright = false)
-        awaitTrue("vẫn ở Thống kê sau khi xoay") { Phone.nodes().any { it.text?.toString() == Place.STATISTICS.title && it.isChosen } }
+        awaitTrue("vẫn ở Thống kê sau khi xoay") { isOpen(Place.STATISTICS) }
     }
 
     @Test fun aSwitchIsSavedAtOnce() {
@@ -75,37 +104,22 @@ class AppScreensTest {
         Phone.hold(upright = true)
         go(Place.PERMISSIONS)
         Phone.shell("input keyevent ${KeyEvent.KEYCODE_BACK}")
-        awaitTrue("về Bảng chính") { Phone.nodes().any { it.text?.toString() == Place.DASHBOARD.title && it.isChosen } }
+        awaitTrue("về Bảng chính") { isOpen(Place.DASHBOARD) }
         assertEquals(Phone.context.packageName, Phone.frontPackage())
     }
 
     @Test fun oldScreensAreFreed() {
-        val made = ArrayList<WeakReference<Activity>>()
-        val watcher = object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityCreated(activity: Activity, state: Bundle?) { if (activity is MainActivity) made += WeakReference(activity) }
-            override fun onActivityStarted(activity: Activity) = Unit
-            override fun onActivityResumed(activity: Activity) = Unit
-            override fun onActivityPaused(activity: Activity) = Unit
-            override fun onActivityStopped(activity: Activity) = Unit
-            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
-            override fun onActivityDestroyed(activity: Activity) = Unit
+        built.clear()
+        repeat(4) {
+            for (upright in listOf(true, false)) {
+                Phone.hold(upright)
+                SystemClock.sleep(500)
+            }
         }
-        val application = Phone.context as Application
-        application.registerActivityLifecycleCallbacks(watcher)
-        try {
-            repeat(4) {
-                for (upright in listOf(true, false)) {
-                    Phone.hold(upright)
-                    SystemClock.sleep(500)
-                }
-            }
-            assertTrue("Activity phải được tạo lại khi xoay: ${made.size}", made.size >= 6)
-            awaitTrue("chỉ còn Activity đang mở và nhiều nhất một cái cũ", 20) {
-                Runtime.getRuntime().gc()
-                made.count { it.get() != null } <= 2
-            }
-        } finally {
-            application.unregisterActivityLifecycleCallbacks(watcher)
+        assertTrue("Activity phải được tạo lại khi xoay: ${built.size}", built.size >= 6)
+        awaitTrue("chỉ còn Activity đang mở và nhiều nhất một cái cũ", 20) {
+            Runtime.getRuntime().gc()
+            built.count { it.get() != null } <= 2
         }
     }
 }

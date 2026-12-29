@@ -14,8 +14,8 @@ internal data class Price(val cost: Cost, val reading: NumberReading? = null)
 /**
  * Xác định giá ghi trên một nút từ icon tiền tệ và con số quanh nhãn.
  *
- * Chỉ khi quanh nhãn không có icon tiền lẫn chữ số nào thì nút mới là [Cost.None]. Thấy chữ số mà không rõ tiền gì thì
- * là [Cost.Unknown], vì nhầm "không rõ" thành "không mất tiền" có thể khiến app nhấn vào nút tốn ngọc.
+ * Chỉ khi quanh nhãn không có icon tiền lẫn chữ số nào thì nút mới là [Cost.None]. Thấy chữ số mà không rõ tiền gì, hoặc chỗ
+ * ghi giá bị cửa sổ nổi che, thì là [Cost.Unknown], vì nhầm "không rõ" thành "không mất tiền" có thể khiến app nhấn vào nút tốn ngọc.
  */
 internal class PriceReader(private val finder: IconFinder, private val numbers: NumberReader) {
 
@@ -45,7 +45,7 @@ internal class PriceReader(private val finder: IconFinder, private val numbers: 
     private suspend fun within(scene: Scene, area: RectPx): Price {
         val zone = area.clampTo(scene.frame.size)
         val (icon, match) = finder.currencyIn(scene.frame, zone, MoneyPlace.PRICE)
-            ?: return Price(if (numbers.anyDigit(scene, zone)) Cost.Unknown else Cost.None)
+            ?: return Price(if (!scene.shows(zone) || numbers.anyDigit(scene, zone)) Cost.Unknown else Cost.None)
         val reading = numbers.read(scene, zone, near = match.bounds.center, icon = match.bounds)
         val amount = reading?.takeIf { it.confidence >= READABLE }?.value
         return Price(

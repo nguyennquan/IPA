@@ -6,6 +6,8 @@ Bản đầu tiên.
 
 - Vòng farm đầy đủ: mở game, tìm đối thủ, đọc chỉ số, đánh hoặc bỏ qua, điều khiển trận, nhận thưởng, mở rương miễn phí, ghi thống kê, lặp lại.
 - Lọc đối thủ theo khoảng 0 đến 500, hai cách đọc số độc lập phải khớp nhau trên nhiều khung hình.
+- Con số hay cái giá nào bị cửa sổ nổi của app che, dù chỉ một phần, thì app dời cửa sổ rồi đọc lại, không đoán từ phần còn ló ra.
+- Ngọc tím và thức ăn được đọc lại mỗi lần về lâu đài. Lần nào không đọc lại được, Nhật ký ghi rõ là đang dùng số cũ.
 - Danh sách cho phép với từng nút bấm; không có đường nào tiêu đá quý hay tiền thật.
 - Dẫn hero bằng một ngón tay kéo và giữ, đúng cho cả hai kiểu điều khiển của game, trong lúc ngón khác bấm ô quân và ô phép; hero đứng yên thì tự dò hướng khác. Biết hero đang đi hay đứng nhờ mặt đất, kể cả khi quân lính vây quanh.
 - Rương chỉ được mở sau hai lần nhìn liên tiếp đều thấy không có giá; không chắc thì tạm dừng.

@@ -35,12 +35,14 @@ class FarmRig : TestRule {
     val app: AppContainer get() = Phone.context.container
     val ui: SessionUi get() = app.sessions.ui.value
 
+    private var test = ""
     private var settings = FarmSettings()
     private var profile: String? = null
     private var profiles = emptySet<String>()
 
     override fun apply(base: Statement, description: Description) = object : Statement() {
         override fun evaluate() {
+            test = "${description.testClass.simpleName}-${description.methodName}"
             try {
                 prepare()
                 base.evaluate()
@@ -48,7 +50,7 @@ class FarmRig : TestRule {
                 throw skipped
             } catch (@Suppress("TooGenericExceptionCaught") e: Throwable) {
                 val situation = app.situation()
-                Evidence.picture("loi-${description.testClass.simpleName}-${description.methodName}")
+                Evidence.picture("loi-$test")
                 throw AssertionError("${e.message}\n$situation", e)
             } finally {
                 finish()
@@ -107,7 +109,7 @@ class FarmRig : TestRule {
             // nữa. Việc này được ghi lại cùng nguyên nhân chứ không bỏ qua trong im lặng.
             awaitTrue("hộp thoại xin ghi màn hình", 20) { Phone.asksForCapture() || ui.notice?.startsWith("Bạn chưa cho phép ghi màn hình") == true }
             if (!Phone.asksForCapture()) {
-                Evidence.write("hop-thoai-ghi-hinh-bi-dong.txt", "Android tự đóng hộp thoại xin ghi màn hình, phải bấm lại một lần\n${Phone.captureStory()}")
+                Evidence.write("hop-thoai-ghi-hinh-bi-dong-$test.txt", "Android tự đóng hộp thoại xin ghi màn hình, phải bấm lại một lần\n${Phone.systemStory("MediaProjectionPermission", "CaptureConsent")}")
                 run(command)
             }
             Phone.answerCapture(allow = true)

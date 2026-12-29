@@ -63,23 +63,39 @@ internal object ResourceHandler : StateHandler {
     private val fields = setOf(NumberField.PEARLS, NumberField.GEMS, NumberField.GOLD, NumberField.FOOD)
     private const val FRAMES = 5
 
+    /** Con số không bị che thì chừng này khung hình là đọc xong. */
+    private const val CLEAR_FRAMES = 2
+
     override fun request(session: FarmSession, state: GameState) = ObservationRequest(state, fields)
 
     override fun handle(session: FarmSession, state: GameState): Step {
         val observation = session.observation ?: return Step.Wait()
         if (observation.screen != ScreenKind.MAIN_MENU) return session.follow(state)
-        session.resources.offer(observation.numbers)
-        if (++session.menuFrames < FRAMES) return Step.Wait()
-
         val resources = session.resources
-        val pearls = resources.current(NumberField.PEARLS)
-        if (pearls == null && session.uncover("số ngọc tím")) {
+        if (session.menuFrames == 0) resources.beginVisit()
+        resources.offer(observation.numbers)
+        session.menuFrames++
+        // Số của lần trước vẫn còn được nhớ nên phải hỏi lần này có đọc lại được không: cửa sổ nổi vừa nhường chỗ cho một chiếc
+        // rương có thể đang nằm ngay trên con số.
+        val unread = needed(session).filterKeys { !resources.isFresh(it) }
+        if (session.menuFrames >= CLEAR_FRAMES && unread.isNotEmpty() && session.uncover(unread.values.joinToString(" và "))) {
             session.menuFrames = 0
             return Step.Wait()
         }
+        if (session.menuFrames < FRAMES) return Step.Wait()
+
+        val pearls = resources.current(NumberField.PEARLS)
         session.statistics.pearls(resources.initial(NumberField.PEARLS), pearls, resources.earnedPearls)
-        if (pearls == null) session.warn("Chưa đọc được số ngọc tím trên màn hình chính")
+        for ((field, name) in unread) {
+            val old = resources.current(field)
+            session.warn(if (old == null) "Chưa đọc được $name trên màn hình chính" else "Lần này không đọc lại được $name, tạm dùng số cũ là $old")
+        }
         return reachedLimit(session) ?: Step.Go(GameState.OPEN_BATTLE_MENU, "ngọc tím: ${pearls ?: "chưa rõ"}")
+    }
+
+    private fun needed(session: FarmSession): Map<NumberField, String> = buildMap {
+        put(NumberField.PEARLS, "số ngọc tím")
+        if (session.settings.minimumFood > 0) put(NumberField.FOOD, "số thức ăn")
     }
 
     private fun reachedLimit(session: FarmSession): Step.Halt? {

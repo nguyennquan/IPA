@@ -21,4 +21,16 @@ class Frame(val id: Long, val timeMs: Long, val rgb: Mat, val hidden: List<RectP
 internal class Scene(val frame: Frame, allLines: List<TextLine>) {
     val lines: List<TextLine> = allLines.filterNot { frame.covers(it.bounds) }
     val words: List<TextWord> = lines.flatMap { it.words }
+
+    private val places = ArrayList<RectPx>()
+    private var blocked = false
+
+    /** [place] là chỗ ghi một con số cần đọc. Cửa sổ nổi đè lên nó thì trả về `false`: không được kết luận gì từ chỗ ấy. */
+    fun shows(place: RectPx): Boolean {
+        places += place
+        return !frame.covers(place).also { if (it) blocked = true }
+    }
+
+    /** Khi cửa sổ nổi đang che một chỗ ghi số: mọi chỗ ghi số của màn hình này. Không che chỗ nào thì rỗng. */
+    val mustSee: List<RectPx> get() = if (blocked) places.toList() else emptyList()
 }

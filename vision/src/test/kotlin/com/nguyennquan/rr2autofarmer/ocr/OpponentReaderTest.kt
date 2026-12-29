@@ -16,6 +16,8 @@ import com.nguyennquan.rr2autofarmer.vision.TemplateMatcher
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,7 +29,7 @@ class OpponentReaderTest {
     private var frameId = 0L
 
     private fun reader(art: Art, ocr: TextReader = TextReader { _, _ -> emptyList() }) = OpponentReader(IconFinder(art.icons), NumberReader(ocr, art.digits, requireTwoReaders = true))
-    private fun OpponentReader.look(screen: GameScreen): OpponentInfo = runBlocking { read(Scene(Frame(++frameId, frameId, screen.rgb), screen.lines), LabelFinder.find(screen.lines)) }
+    private fun OpponentReader.look(screen: GameScreen, hidden: List<RectPx> = emptyList()): OpponentInfo = runBlocking { read(Scene(Frame(++frameId, frameId, screen.rgb, hidden), screen.lines), LabelFinder.find(screen.lines)) }
     private fun OpponentInfo.values() = numbers.mapValues { it.value.value }
     private fun OpponentInfo.cup() = numbers[NumberField.OPPONENT_TROPHIES]
 
@@ -142,6 +144,65 @@ class OpponentReaderTest {
                 reader.look(screen).key.also { screen.rgb.release() }
             }
             assertEquals("$size $keys", 4, keys.distinct().size)
+        }
+    }
+
+    @Test fun `an opponent does not become a new one because the app's own window lies on the name`() {
+        for (size in sizes) {
+            val reader = reader(DrawnArt)
+            fun look(covered: Boolean): String? {
+                val screen = GameScreen(size, DrawnArt).apply { opponent("498", "25", name = "ALDRIC") }
+                val name = screen.lines.first().bounds
+                val hidden = if (covered) listOf(screen.cover(RectPx(name.left - name.height, name.top - name.height, name.center.x.toInt(), name.bottom + name.height))) else emptyList()
+                return reader.look(screen, hidden).key.also { screen.rgb.release() }
+            }
+            val first = look(covered = false)
+            assertNotNull(first)
+            assertNull("$size: một nửa cái tên thì chưa nói được là ai", look(covered = true))
+            assertEquals("$size", first, look(covered = false))
+        }
+    }
+
+    /** Nguy hiểm nhất: "1250" mất chữ số cuối thì cả hai bộ đọc cùng thấy 125, và 125 thì được phép đánh. */
+    @Test fun `a cup that is cut off by the app's own window is not taken for a smaller one`() {
+        for (art in listOf(DrawnArt, GameArt())) for (size in sizes) {
+            val screen = GameScreen(size, art).apply { opponent("1250", "25", cupSeenAs = null) }
+            val cup = screen.cupBox
+            val left = cup.left + art.width("125", cup.height) + 1
+            val window = screen.cover(RectPx(left, cup.top - cup.height * 2, left + cup.width * 6, cup.bottom + cup.height * 2), leftOver = line("125", RectPx(cup.left, cup.top, left - 1, cup.bottom)))
+            val seen = screen.lines.toList()
+            val read = reader(art) { _, area -> seen.filter { area.contains(it.bounds.center) } }.look(screen, listOf(window)).cup()
+            assertTrue("$size: $read", read == null || read.value == null || read.confidence < 0.5f)
+            screen.rgb.release()
+        }
+    }
+
+    /** Chiếc cúp của chính người chơi ở lâu đài phía sau cùng một hình, nhưng lớn hơn cúp trong hộp đối thủ. */
+    @Test fun `the player's own trophies are never taken for the opponent's`() {
+        for (size in sizes) for (labelSeen in listOf(true, false)) {
+            val screen = GameScreen(size, DrawnArt).apply { ownTrophies("350"); opponent("1250", "25") }
+            val blind = IconSearch { frame, icon, area, scales, minScore, limit, goodEnough ->
+                TemplateMatcher.findAll(frame, icon, area, scales, minScore, limit, goodEnough).filterNot { it.bounds.right in screen.cupBox.left - screen.cupBox.height * 3..screen.cupBox.left }
+            }
+            val lines = screen.lines.filter { labelSeen || "MAXIMUM" !in it.text }
+            val reader = OpponentReader(IconFinder(DrawnArt.icons, blind), NumberReader({ _, _ -> emptyList() }, DrawnArt.digits, requireTwoReaders = true))
+            val read = runBlocking { reader.read(Scene(Frame(++frameId, frameId, screen.rgb), lines), LabelFinder.find(lines)) }
+            assertNull("$size, nhãn ${if (labelSeen) "thấy" else "không thấy"}: ${read.cup()}", read.cup())
+            screen.rgb.release()
+        }
+    }
+
+    @Test fun `the app's own window is asked away from the row with the opponent's trophies`() {
+        for (size in sizes) for (hidesTheLabelToo in listOf(false, true)) {
+            val screen = GameScreen(size, DrawnArt).apply { opponent("1250", "25") }
+            val cup = screen.cupBox; val label = screen.lines.first { "MAXIMUM" in it.text }.bounds
+            val window = screen.cover(RectPx(cup.left - cup.height * 7, cup.top - cup.height * 2, cup.right + cup.height * 7, if (hidesTheLabelToo) label.bottom + 2 else label.top - 4))
+            val scene = Scene(Frame(++frameId, frameId, screen.rgb, listOf(window)), screen.lines)
+            val read = runBlocking { reader(DrawnArt).read(scene, LabelFinder.find(scene.lines)) }
+            val case = "$size, ${if (hidesTheLabelToo) "che cả nhãn" else "nhãn còn thấy"}"
+            assertNull("$case: ${read.cup()}", read.cup())
+            assertTrue("$case: phải xin dời cửa sổ", scene.mustSee.any(window::intersects))
+            screen.rgb.release()
         }
     }
 

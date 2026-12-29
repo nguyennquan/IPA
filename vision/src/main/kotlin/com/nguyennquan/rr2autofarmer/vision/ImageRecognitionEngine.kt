@@ -87,10 +87,12 @@ class ImageRecognitionEngine(
             if (guess.screen == ScreenKind.MAIN_MENU) putAll(resources.read(scene, request.numbers))
         }
         val (covered, chests) = (if (guess.screen == ScreenKind.CHAMBER_OF_FORTUNE) chestAreas(frame, templates) else emptyList()).partition(frame::covers)
+        val open = chests.map { chest(scene, it) }
+        val hidden = covered + scene.mustSee
         return ScreenObservation(
-            frame.id, frame.timeMs, frame.size, guess.screen, guess.confidence, elements + chests.map { chest(scene, it) }, read, opponentKey = opponent?.key,
+            frame.id, frame.timeMs, frame.size, guess.screen, guess.confidence, elements + open, read, opponentKey = opponent?.key,
             // Cả các nhãn nữa: nếu cửa sổ nổi rời rương mà lại che tiêu đề thì lần sau không còn nhận ra đây là phòng rương.
-            mustSee = if (covered.isEmpty()) emptyList() else covered + chests + labels.map { it.bounds },
+            mustSee = if (hidden.isEmpty()) emptyList() else hidden + chests + labels.map { it.bounds },
         )
     }
 

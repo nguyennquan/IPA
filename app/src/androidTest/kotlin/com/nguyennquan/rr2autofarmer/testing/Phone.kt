@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.Surface
@@ -26,6 +27,8 @@ import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.PointPx
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.core.RectPx
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -100,10 +103,13 @@ object Phone {
 
     fun asksForCapture(): Boolean = captureButton(allow = true) != null
 
-    /** Hộp thoại xin ghi màn hình và cấu hình màn hình vừa trải qua những gì, theo nhật ký sự kiện của chính Android. */
-    fun captureStory(): String = shell("logcat -b events -d -v time").lines()
-        .filter { line -> listOf("MediaProjectionPermission", "CaptureConsent", "configuration_changed").any(line::contains) }
-        .takeLast(16).joinToString("\n") { it.drop(6).take(180) }
+    /**
+     * Những màn hình có tên trong [about] được mở, dựng lại hay đóng lúc nào, và cấu hình đổi lúc nào, theo nhật ký sự kiện của chính
+     * Android. Con số ở dòng configuration_changed là các cờ CONFIG_ của ActivityInfo.
+     */
+    fun systemStory(vararg about: String): String = shell("logcat -b events -d -v time").lines()
+        .filter { line -> "configuration_changed" in line || listOf("create_activity", "relaunch", "finish_activity").any(line::contains) && about.any(line::contains) }
+        .takeLast(20).joinToString("\n") { it.drop(6).take(180) }
 
     /** Trả lời hộp thoại xin ghi màn hình của hệ thống. */
     fun answerCapture(allow: Boolean) {
@@ -376,8 +382,24 @@ object Phone {
                 settle()
             }
         }.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+        // Compose coi lệnh trên là một lần cuộn, kể cả khi mục đã nằm sẵn trong màn hình. Cú chạm rơi vào lúc đang cuộn chỉ làm danh
+        // sách dừng lại chứ không bấm vào mục nào.
+        awaitFrames(SCROLL_FRAMES)
         settle()
         return await("mục \"$label\" sau khi cuộn") { find(label) }
+    }
+
+    /** Chờ app vẽ thêm [count] khung hình. Máy càng chậm thì khung hình càng lâu, nên không phải đoán số giây. */
+    private fun awaitFrames(count: Int) {
+        val drawn = CountDownLatch(count)
+        val each = object : Choreographer.FrameCallback {
+            override fun doFrame(now: Long) {
+                drawn.countDown()
+                if (drawn.count > 0) Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+        onMain { Choreographer.getInstance().postFrameCallback(each) }
+        check(drawn.await(20L * patience, TimeUnit.SECONDS)) { "App không vẽ nổi $count khung hình" }
     }
 
     /** Chờ giao diện đứng yên, nhiều nhất 2 giây vì cửa sổ nổi có thể đổi số liên tục. */
@@ -471,6 +493,9 @@ object Phone {
 
     private const val SCREEN_ON_MS = 1_800_000
     private const val QUIET_MS = 5_000L
+
+    /** Một lần cuộn có hiệu ứng của Compose xong trong chừng này khung hình ở 60 Hz. */
+    private const val SCROLL_FRAMES = 20
     private const val SAME_PLACE_PX = 8
     private const val OVERLAY = "RR2 Auto Farmer"
 

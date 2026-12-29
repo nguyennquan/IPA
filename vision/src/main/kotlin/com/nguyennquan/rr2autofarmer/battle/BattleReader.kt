@@ -36,10 +36,12 @@ internal class BattleReader(
         val startedMs = startedMs ?: frame.timeMs.also(::begin)
         if (searches < SEARCH_AT_MS.size && frame.timeMs - startedMs >= SEARCH_AT_MS[searches]) search(frame)
         fun region(r: CalibrationRegion) = calibration?.pixels(r, frame.size)?.firstOrNull()
+        // Con số trên cửa sổ nổi đứng yên, nên đọc nhầm nó thành đồng hồ thì app sẽ tưởng trận bị treo.
+        fun visible(r: CalibrationRegion) = region(r)?.takeUnless(frame::covers)
         return BattleHud(
-            heroHealth = region(CalibrationRegion.HERO_HEALTH)?.let { BarReader.fill(frame.rgb, it) },
+            heroHealth = visible(CalibrationRegion.HERO_HEALTH)?.let { BarReader.fill(frame.rgb, it) },
             heroPosition = region(CalibrationRegion.HERO_POSITION)?.center,
-            timerSeconds = region(CalibrationRegion.BATTLE_TIMER)?.let { seconds(frame, it) },
+            timerSeconds = visible(CalibrationRegion.BATTLE_TIMER)?.let { seconds(frame, it) },
             troops = states(frame, layout.troops, firstKey = 0),
             spells = states(frame, layout.spells, firstKey = 100),
             motion = motion.update(frame.rgb, frame.timeMs),

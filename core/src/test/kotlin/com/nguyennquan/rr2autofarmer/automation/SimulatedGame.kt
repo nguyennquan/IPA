@@ -47,6 +47,7 @@ class SimulatedGame(
     private var openedNow = 0
     private var opened = mutableSetOf<Int>()
     private var pearls = 100
+    var food = 900
 
     val tapped = mutableListOf<UiElement>()
     val attackedCups = mutableListOf<Int?>()
@@ -101,26 +102,44 @@ class SimulatedGame(
     /** Thời gian máy cần để nhận diện một khung hình. */
     var lookMs = 0L
 
-    /** Những gì cửa sổ nổi của app đang che. Không che gì vẫn có thể là đứng sai chỗ, ví dụ trên các ô quân. */
-    data class Cover(val screen: ScreenKind? = null, val number: NumberField? = null, val price: Boolean = false)
+    /**
+     * Những gì cửa sổ nổi của app đang che. Không che gì vẫn có thể là đứng sai chỗ, ví dụ trên các ô quân. [noticed]: bộ nhận diện
+     * còn thấy icon cạnh con số nên biết đích xác chỗ nào đang bị che.
+     */
+    data class Cover(val screen: ScreenKind? = null, val number: NumberField? = null, val price: Boolean = false, val noticed: Boolean = false)
 
     /** Khác `null` khi người dùng đã kéo cửa sổ nổi khỏi chỗ ban đầu. */
     var cover: Cover? = null
 
     /** Rương nằm dưới chỗ ban đầu của cửa sổ nổi, nên chỉ thấy được khi cửa sổ dời đi vì chính nó. */
     var chestUnderFirstPlace: Int? = null
+
+    /** Con số ở lâu đài nằm dưới chỗ mà cửa sổ nổi dời tới để nhường cho chiếc rương ấy. */
+    var numberUnderSecondPlace: NumberField? = null
     private var awayFromFirstPlace = false
 
-    /** Màn hình đang hiện mỗi lần app tự đưa cửa sổ nổi về chỗ ban đầu. */
+    /** Con số không đọc được dù cửa sổ nổi ở đâu, ví dụ vì hiệu ứng của game chạy qua nó. */
+    var unreadable: NumberField? = null
+
+    /** Màn hình đang hiện mỗi lần app tự dời cửa sổ nổi. */
     val movedAwayOn = mutableListOf<ScreenKind>()
 
+    /** Như cửa sổ thật: đang ở nơi khác thì về chỗ ban đầu; đang ở chỗ ban đầu thì chỉ dời khi ngay ở đó nó che thứ phải thấy. */
     override fun clearView(needed: List<RectPx>): Boolean {
-        val moves = cover != null || awayFromFirstPlace != needed.isNotEmpty()
-        cover = null
-        awayFromFirstPlace = needed.isNotEmpty()
-        if (moves) movedAwayOn += screen
-        return moves
+        if (now() < heldUntilMs) return false
+        val atFirstPlace = cover == null && !awayFromFirstPlace
+        if (atFirstPlace && needed.isEmpty()) return false
+        if (!alwaysInTheWay) cover = null
+        awayFromFirstPlace = atFirstPlace
+        movedAwayOn += screen
+        return true
     }
+
+    /** Người dùng cầm cửa sổ nổi tới lúc này, và app không giành nó với người dùng. */
+    var heldUntilMs = 0L
+
+    /** Màn hình chật tới mức cửa sổ nổi dời tới đâu cũng che mất [cover]. */
+    var alwaysInTheWay = false
 
     private fun hiddenChest() = chestUnderFirstPlace?.takeIf { !awayFromFirstPlace }
 
@@ -206,10 +225,10 @@ class SimulatedGame(
         val kind = (overlay ?: screen).takeUnless { it == hidden?.screen } ?: ScreenKind.UNKNOWN
         fun n(v: Int?) = NumberReading(v, 0.95f, v?.toString() ?: "?")
         val numbers = when (kind) {
-            ScreenKind.MAIN_MENU -> mapOf(NumberField.PEARLS to n(pearls), NumberField.GOLD to n(5_000), NumberField.FOOD to n(900))
+            ScreenKind.MAIN_MENU -> mapOf(NumberField.PEARLS to n(pearls), NumberField.GOLD to n(5_000), NumberField.FOOD to n(food))
             ScreenKind.OPPONENT -> mapOf(NumberField.OPPONENT_TROPHIES to n(currentCup))
             else -> emptyMap()
-        }.filterKeys { it != hidden?.number }
+        } - setOfNotNull(hidden?.number, unreadable, numberUnderSecondPlace.takeIf { awayFromFirstPlace })
         val elements = when {
             kind == hidden?.screen || kind == ScreenKind.UNKNOWN && overlay == null -> emptyList()
             hidden?.price == true -> elements().map { if (it.element == UiElement.ATTACK_BUTTON) it.copy(cost = Cost.Unknown) else it }
@@ -224,7 +243,11 @@ class SimulatedGame(
             spells = (1..3).map { SlotState(it, RectPx(800 + 100 * it, 640, 880 + 100 * it, 700), t % 7_000 < 1_000, 0.95f) },
         ) else null
         val key = if (kind != ScreenKind.OPPONENT) null else if (looksAtOpponent++ < unsteadyLooks) "opponent-$opponent-$looksAtOpponent" else "opponent-$opponent"
-        val mustSee = if (kind == ScreenKind.CHAMBER_OF_FORTUNE && hiddenChest() != null) (0 until chests).map { chestAt(it).bounds } else emptyList()
+        val mustSee = when {
+            kind == ScreenKind.CHAMBER_OF_FORTUNE && hiddenChest() != null -> (0 until chests).map { chestAt(it).bounds }
+            kind == ScreenKind.OPPONENT && hidden?.noticed == true -> elements.map { it.bounds }
+            else -> emptyList()
+        }
         val seenAt = now()
         delay(lookMs)
         return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements, numbers, hud, key, mustSee)

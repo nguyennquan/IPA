@@ -36,20 +36,23 @@ internal class OpponentReader(private val finder: IconFinder, private val number
     }
 
     suspend fun read(scene: Scene, labels: List<LabelHit>): OpponentInfo {
-        val buttonsTop = labels.filter { it.text == GameText.NEW_ENEMY || it.text == GameText.ATTACK }.minOfOrNull { it.bounds.top } ?: scene.frame.size.height
+        val size = scene.frame.size; val unit = GameUiScale.pixelsPerUnit(size)
+        val buttonsTop = labels.filter { it.text == GameText.NEW_ENEMY || it.text == GameText.ATTACK }.minOfOrNull { it.bounds.top } ?: size.height
         val rewardTop = labels.filter { it.text == GameText.MAXIMUM_REWARD }.minOfOrNull { it.bounds.top }
-        val icons = finder.findAll(scene.frame, IconId.TROPHY, RectPx(0, 0, scene.frame.size.width, buttonsTop), limit = 4, expected = 2)
+        val icons = finder.findAll(scene.frame, IconId.TROPHY, RectPx(0, 0, size.width, buttonsTop), limit = 4, expected = 2)
+            .map { it.bounds }.filter { it.height <= LARGEST_TROPHY * unit }
         val above: RectPx?
         val below: RectPx?
         if (rewardTop != null) {
-            // Hàng tên là hàng gần nhãn nhất; cup của chính người chơi ở mép trên màn hình không được lẫn vào.
-            above = icons.filter { it.bounds.center.y < rewardTop }.maxByOrNull { it.bounds.center.y }?.bounds
-            below = icons.filter { it.bounds.center.y > rewardTop }.minByOrNull { it.bounds.center.y }?.bounds
+            above = icons.filter { it.center.y < rewardTop }.maxByOrNull { it.center.y }
+            below = icons.filter { it.center.y > rewardTop }.minByOrNull { it.center.y }
         } else {
-            val two = icons.sortedBy { it.bounds.center.y }.takeIf { it.size == 2 }
-            above = two?.first()?.bounds
-            below = two?.last()?.bounds
+            val two = icons.sortedBy { it.center.y }.takeIf { it.size == 2 }
+            above = two?.first()
+            below = two?.last()
         }
+        // Có thể chính cửa sổ nổi đang che hàng tên: khi đó phải bảo nó tránh đi.
+        if (above == null) (rewardTop ?: below?.top ?: buttonsTop).let { scene.shows(RectPx(0, it - (NAME_ROW * unit).toInt(), size.width, it).clampTo(size)) }
         val found = buildMap {
             above?.let { beside(scene, it) }?.let { put(NumberField.OPPONENT_TROPHIES, it) }
             below?.let { beside(scene, it) }?.let { put(NumberField.TROPHY_GAIN, it) }
@@ -79,6 +82,9 @@ internal class OpponentReader(private val finder: IconFinder, private val number
             RectPx(size.width / 4, floor / 4, size.width * 3 / 4, floor)
         }.clampTo(size)
         if (row.width < 40 || row.height < 10) return null
+        // Không thấy cúp thì vùng này rất rộng: cửa sổ nổi chạm vào mép nó chưa hẳn đã che gì, nên không bắt cửa sổ phải tránh.
+        val hidden = if (trophy == null) scene.frame.covers(row) else !scene.shows(row)
+        if (hidden) return null
         val picture = Mat()
         matScope { Imgproc.cvtColor(own(scene.frame.rgb.submat(row.insideOf(scene.frame.rgb).toCv())), picture, Imgproc.COLOR_RGB2GRAY) }
         val slack = (SLACK * GameUiScale.pixelsPerUnit(size)).toInt()
@@ -103,8 +109,17 @@ internal class OpponentReader(private val finder: IconFinder, private val number
     }
 
     private companion object {
-        /** Đơn vị UI. */
+        // Các cỡ dưới đây tính theo đơn vị UI.
         const val SLACK = 4
+
+        /**
+         * Trong hộp đối thủ, cúp cao 40 ở hàng tên và 36 ở hàng phần thưởng. Thanh cup của chính người chơi ở lâu đài phía sau
+         * dùng cùng hình đó nhưng lớn hơn, nên không thể bị nhầm là cup của đối thủ.
+         */
+        const val LARGEST_TROPHY = 48
+
+        /** Hàng tên nằm ngay trên nhãn phần thưởng, không xa hơn chừng này. */
+        const val NAME_ROW = 160
 
         /** Đo trên chữ của game: cùng một người được từ 0,98 dù có vệt sáng chạy qua, tên khác một chữ thì không quá 0,96. */
         const val SAME_FACE = 0.97

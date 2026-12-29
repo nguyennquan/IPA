@@ -27,7 +27,8 @@ class FarmLoopTest {
         val wanted = Phone.argument("battles")?.toInt() ?: 12
         val from = rig.app.now()
         rig.playForReal { copy(maximumBattles = wanted, maximumConsecutiveLosses = 100) }
-        Simulator.start(Scene.LOADING) { putInt("offerEvery", 5); putInt("deadlyEvery", 4) }
+        // Trận cuối phải là trận thắng: chỉ khi về thẳng từ phòng rương thì cửa sổ nổi mới có thể đang nằm trên số ngọc tím.
+        Simulator.start(Scene.LOADING) { putInt("offerEvery", 5); putInt("deadlyEvery", DEADLY_EVERY) }
         rig.markChests()
         val started = SystemClock.elapsedRealtime()
         rig.start()
@@ -57,7 +58,7 @@ class FarmLoopTest {
         assertTrue("chỉ đánh đối thủ 0 đến 500: ${seen.attackedCups}", seen.attackedCups.all { it in 0..500 })
         assertEquals("không mở lại rương", 0, seen.reopenedChests)
         assertEquals(wanted, seen.battles)
-        assertEquals("trận nào hero không bị đánh gục thì phải tới được cổng thành", wanted - wanted / 4, seen.wins)
+        assertEquals("trận nào hero không bị đánh gục thì phải tới được cổng thành", wanted - wanted / DEADLY_EVERY, seen.wins)
         assertEquals("số trận", seen.battles, told.battles); assertEquals("số trận thắng", seen.wins, told.wins); assertEquals("số trận thua", seen.losses, told.losses)
         assertEquals("số đối thủ", seen.opponents, told.searched); assertEquals("số rương", seen.chests, told.chestsOpened)
         assertEquals("rương mở đầu tiên sau mỗi trận thắng cho ngọc tím", Simulator.START_PEARLS + seen.wins * Simulator.CHEST_PEARLS, seen.pearls)
@@ -145,6 +146,7 @@ class FarmLoopTest {
     }
 
     private companion object {
+        const val DEADLY_EVERY = 5
         val BATTLE_START = Regex("Trận \\d+ bắt đầu")
         const val STEP = "Chiến đấu: đi hướng "
         val OPPONENT_STEPS = listOf("đối thủ mới đã hiện", "đối thủ đã đổi", "đối thủ đang đổi", "đối thủ không đổi", "đọc lại", "chỉ số ")

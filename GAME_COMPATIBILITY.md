@@ -62,6 +62,7 @@ Các số dưới đây đọc từ code vẽ giao diện trong `libkeengame.so`
 | Thanh tài nguyên ở lâu đài | Bốn thanh 200x61 xếp dọc ở góc trên bên trái: vàng, đá quý, ngọc tím, thức ăn. Số cỡ 20 |
 | Hàng tên đối thủ | Biểu tượng cúp 40x40, ngay sau là cup của đối thủ, cỡ 16. Đây là con số nhỏ nhất app phải đọc |
 | Hàng phần thưởng | Biểu tượng cao 36, số cỡ 30, hoặc 24 khi có hơn ba phần thưởng |
+| Thanh cup của chính người chơi ở lâu đài | Cùng hình chiếc cúp nhưng không đặt cỡ riêng (ảnh gốc 64x64), số cỡ 20 nằm bên trái cúp |
 | Ô quân, ô phép | Khoảng 128, một số chế độ thu còn 0,8 lần |
 | Biểu tượng tiền | Vàng, đá quý và ngọc tím là ảnh động 16 đến 33 khung hình, thức ăn là ảnh tĩnh |
 | Hộp thoại | Phần màn hình phía sau tối còn một nửa trong 0,133 giây, hộp thoại trượt vào 15 đơn vị |

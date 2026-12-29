@@ -215,6 +215,22 @@ class ImageRecognitionEngineIntegrationTest {
         assertEquals("không che rương nào", emptyList<RectPx>(), engine(calibrated).see(m, GameState.OPEN_CHEST, hidden = listOf(RectPx(0, 320, 190, 400))).mustSee)
     }
 
+    @Test fun `figures under the floating overlay are named so that it can make room`() {
+        val numbers = setOf(NumberField.PEARLS, NumberField.GEMS, NumberField.GOLD, NumberField.FOOD)
+        lateinit var pearls: RectPx
+        val castle = game {
+            pearls = listOf("50,000", "340", "1875", "9000").mapIndexed { row, amount -> balance(row, GameScreen.BALANCES[row], amount) }[2]
+            icon(IconId.BATTLE, width - 190, height - 110, 165f)
+        }
+        val clear = engine().see(castle, GameState.CHECK_RESOURCES, numbers)
+        assertEquals(ScreenKind.MAIN_MENU, clear.screen); assertEquals(1875, clear.number(NumberField.PEARLS)?.value); assertEquals(emptyList<RectPx>(), clear.mustSee)
+
+        val window = screen.cover(RectPx(pearls.left - 2, pearls.top - 28, pearls.left + 336, pearls.bottom + 28))
+        val covered = engine().see(castle, GameState.CHECK_RESOURCES, numbers, hidden = listOf(window))
+        assertEquals(ScreenKind.MAIN_MENU, covered.screen); assertNull(covered.number(NumberField.PEARLS)?.value)
+        assertTrue("${covered.mustSee}", covered.mustSee.any { it.contains(pearls.center) })
+    }
+
     @Test fun `a round golden lock is part of the chest and not a price`() {
         lines = listOf(line("Chamber of Fortune", 500, 40))
         val m = scene()
