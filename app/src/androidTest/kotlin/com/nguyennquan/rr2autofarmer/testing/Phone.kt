@@ -108,13 +108,21 @@ object Phone {
     }
 
     /** Nút từ chối là button2 hoặc button3 tùy phiên bản Android. */
-    private fun captureButton(allow: Boolean): AccessibilityNodeInfo? {
+    private fun captureButtons(allow: Boolean): List<AccessibilityNodeInfo> {
         val ids = if (allow) setOf("android:id/button1") else setOf("android:id/button2", "android:id/button3")
-        // Lúc hộp thoại đang trượt vào, nút còn nằm ngoài màn hình và hệ thống báo một vùng rỗng hoặc ngược.
-        return nodes().firstOrNull { it.packageName == "com.android.systemui" && it.viewIdResourceName in ids && it.isEnabled && !it.bounds.isEmpty }
+        return nodes().filter { it.packageName == "com.android.systemui" && it.viewIdResourceName in ids && it.isEnabled }.toList()
     }
 
-    fun asksForCapture(): Boolean = captureButton(allow = true) != null
+    /**
+     * Nút đã hiện ra và chạm được. Hệ thống báo một vùng rỗng hoặc ngược khi nút còn nằm ngoài màn hình: hộp thoại đang trượt vào, hoặc nó
+     * cao hơn màn hình nên phải cuộn mới thấy nút, như trên Android 15 khi cầm ngang.
+     */
+    private fun captureButton(allow: Boolean): AccessibilityNodeInfo? {
+        val buttons = captureButtons(allow)
+        return buttons.firstOrNull { !it.bounds.isEmpty } ?: null.also { buttons.firstOrNull()?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id) }
+    }
+
+    fun asksForCapture(): Boolean = captureButtons(allow = true).isNotEmpty()
 
     /**
      * Những màn hình có tên trong [about] được mở, dựng lại hay đóng lúc nào, và cấu hình đổi lúc nào, theo nhật ký sự kiện của chính
@@ -133,8 +141,8 @@ object Phone {
         await("hộp thoại xin ghi màn hình", 20) { captureButton(allow) }
         var answers = 0
         awaitTrue("app nhận được câu trả lời về ghi màn hình", 30) {
-            if (asksForCapture()) {
-                if (++answers > 1) Evidence.write("hoi-lai-quyen-ghi-hinh-${SystemClock.elapsedRealtime() / 1_000}.txt", "App phải hỏi lại quyền ghi màn hình\n${systemStory("MediaProjectionPermission", "CaptureConsent")}")
+            if (captureButton(allow) != null) {
+                if (++answers > 1) Evidence.write("hoi-lai-quyen-ghi-hinh-${SystemClock.elapsedRealtime() / 1_000}.txt", "Phải trả lời hộp thoại ghi màn hình lần $answers\n${systemStory("MediaProjectionPermission", "CaptureConsent")}")
                 SystemClock.sleep(300) // hộp thoại bỏ qua cú chạm trong lúc còn đang mở ra
                 captureButton(allow)?.let(::tap)
                 awaitTrue("hộp thoại xin ghi màn hình đóng lại") { captureButton(allow) == null }
@@ -161,7 +169,9 @@ object Phone {
     fun wake() {
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
-        closeNotifications() // còn mở nếu một lần chạy trước bị ngắt giữa chừng
+        // Cả hai còn mở nếu một test trước bị ngắt giữa chừng, và sẽ che mọi test sau.
+        closeNotifications()
+        captureButtons(allow = false).firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         shell("svc power stayon true")
         // "Luôn sáng" chỉ có tác dụng khi đang cắm sạc; lúc giả vờ rút sạc thì màn hình tắt theo thời hạn này, tính từ lần chạm cuối.
         shell("settings put system screen_off_timeout $SCREEN_ON_MS")
@@ -526,7 +536,7 @@ object Phone {
 
     fun describe(): String = automation.windows.joinToString(" / ") { window ->
         val root = window.root
-        "${root?.packageName ?: window.title}: ${root?.let(::tree)?.mapNotNull { it.label }?.filter { it.isNotBlank() }?.take(25)?.joinToString("; ")}"
+        "${root?.packageName ?: window.title}: ${root?.let(::tree)?.filter { !it.label.isNullOrBlank() }?.take(25)?.joinToString("; ") { "${it.label}${if (it.isVisibleToUser) "" else " (khuất)"}" }}"
     }.take(1_500)
 
     private const val SCREEN_ON_MS = 1_800_000

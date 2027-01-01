@@ -78,7 +78,7 @@ App dùng Trợ năng để chạm thay bạn, biết khi nào bạn rời game,
 
 ### 4. Ghi màn hình và cửa sổ nổi
 
-- **Ghi màn hình**: Android hỏi mỗi lần bạn bấm Bắt đầu. Đây là quy định của hệ điều hành, app không nhớ hộ được. Nếu được hỏi chọn một ứng dụng hay toàn màn hình, hãy chọn **toàn màn hình**. Ảnh được xử lý trong máy rồi bỏ đi.
+- **Ghi màn hình**: Android hỏi mỗi lần bạn bấm Bắt đầu. Đây là quy định của hệ điều hành, app không nhớ hộ được. Nếu được hỏi chọn một ứng dụng hay toàn màn hình, hãy chọn **toàn màn hình**. Cầm ngang mà không thấy nút đồng ý thì cuộn khung hỏi đó xuống. Ảnh được xử lý trong máy rồi bỏ đi.
 - **Cửa sổ nổi**: không cần cấp quyền "Hiển thị trên ứng dụng khác". Cửa sổ thuộc về dịch vụ Trợ năng bạn đã bật. Kéo phần chữ để dời, chạm phần chữ để mở rộng. Ô vuông đỏ là dừng khẩn cấp, có tác dụng ngay khi ngón tay chạm xuống. Khi cửa sổ che con số hay nút app cần thấy, app tự thu nhỏ nó và dời sang chỗ trống; mỗi lần vào trận thì đưa nó về mép trái, tránh chỗ camera khoét màn hình. App không dời cửa sổ trong lúc bạn đang chạm vào nó.
 - **Thông báo**: không bắt buộc. Cho phép thì có thêm nút tạm dừng và dừng trong thanh thông báo.
 
