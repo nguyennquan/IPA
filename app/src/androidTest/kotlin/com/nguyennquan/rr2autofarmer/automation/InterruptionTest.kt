@@ -178,13 +178,17 @@ class InterruptionTest {
         awaitTrue("chơi tiếp sau khi cho phép lại", 60) { Simulator.journal.touches > before + 3 }
     }
 
-    @Test fun lockingTheScreenPauses() {
+    /** Các bản Android mới ngừng ghi màn hình khi máy khóa; khi đó Tiếp tục phải xin lại quyền. */
+    @Test fun lockingTheScreenPausesAndTheSessionGoesOnAfterUnlocking() {
         startLongBattle()
         Phone.shell("input keyevent KEYCODE_SLEEP")
         awaitTrue("tạm dừng khi tắt màn hình", 30) { rig.ui.engine.state == GameState.PAUSED }
         assertTrue("lý do: ${rig.ui.engine.cause}", rig.ui.engine.cause in setOf(HaltCause.SCREEN_LOCKED, HaltCause.CAPTURE_LOST, HaltCause.GAME_NOT_FOREGROUND))
         Phone.wake()
         assertEquals(0, rig.touchesDuring(5))
+        rig.start(FarmCommand.RESUME)
+        val before = Simulator.journal.touches
+        awaitTrue("chơi tiếp sau khi mở khóa", 60) { Simulator.journal.touches > before + 3 }
     }
 
     @Test fun aLostConnectionIsRetriedAndTheLoopGoesOn() {

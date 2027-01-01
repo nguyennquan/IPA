@@ -309,7 +309,8 @@ object Phone {
 
     /** Một cửa sổ của màn hình chính theo cách bộ phân phối chạm của Android đang thấy nó. */
     private class InputWindow(listed: String) {
-        val name = listed.substringAfter("name='").substringBefore("'")
+        /** Android 16 không còn đặt tên trong dấu nháy. */
+        val name = listed.substringAfter("name=").let { if (it.startsWith("'")) it.drop(1).substringBefore("'") else it.substringBefore(", id=") }
         val isShown = "NOT_VISIBLE" !in listed && "visible=false" !in listed
         val takesTouches = isShown && "touchableRegion=<empty>" !in listed
         /** Android 11 ghi "Window{ea7e28f u0 RR2 Auto Farmer}", các bản sau ghi "95146ee RR2 Auto Farmer". */
@@ -320,7 +321,7 @@ object Phone {
 
     /** Từ trên xuống dưới. */
     private fun inputWindows(input: String = shell("dumpsys input")): List<InputWindow> =
-        input.lines().map(String::trim).filter { Regex("""^\d+: name='""").containsMatchIn(it) && "displayId=0," in it }.map(::InputWindow)
+        input.lines().map(String::trim).filter { Regex("""^\d+: name=""").containsMatchIn(it) && "displayId=0," in it }.map(::InputWindow)
 
     /**
      * Hệ thống đã đặt cửa sổ nổi đúng ở [area] và chuyển cú chạm ở đó cho nó. App biết chỗ của cửa sổ trước khi nó được vẽ ra;

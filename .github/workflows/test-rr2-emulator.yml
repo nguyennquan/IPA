@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 33, 34]
+        api: [30, 33, 34, 35, 36]
         group: [app, farm, recognition]
         include:
           - { api: 33, group: stability }

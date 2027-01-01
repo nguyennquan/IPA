@@ -7,7 +7,7 @@ Bạn không cần tự build để dùng app: APK có sẵn trong Artifacts c�
 | Workflow | Khi nào chạy | Làm gì |
 |---|---|---|
 | [RR2 Auto Farmer - Build APK](.github/workflows/build-rr2-apk.yml) | Mỗi lần push lên `feature/rr2-auto-farmer` | Kiểm tra Gradle Wrapper và dependency, unit test, integration test, lint, build APK, kiểm tra chữ ký, package, phiên bản, ABI, quyền |
-| [RR2 Auto Farmer - Emulator Tests](.github/workflows/test-rr2-emulator.yml) | Cùng lúc, chờ APK ở trên build xong | Tải đúng APK đó, đối chiếu SHA-256, cài lên Google Android Emulator (API 30, 33, 34) và chạy test thiết bị |
+| [RR2 Auto Farmer - Emulator Tests](.github/workflows/test-rr2-emulator.yml) | Cùng lúc, chờ APK ở trên build xong | Tải đúng APK đó, đối chiếu SHA-256, cài lên Google Android Emulator (API 30, 33, 34, 35, 36) và chạy test thiết bị |
 
 | Artifact | Nội dung | Giữ |
 |---|---|---|

@@ -37,7 +37,7 @@ App không tự chọn thay bạn. Khi chưa chọn, app chỉ đọc và ghi nh
 
 | | |
 |---|---|
-| Android | 8.0 trở lên (API 26). Test tự động chạy trên Android 11, 13 và 14 |
+| Android | 8.0 trở lên (API 26). Test tự động chạy trên Android 11, 13, 14, 15 và 16 |
 | CPU | ARM64 (hầu hết điện thoại) hoặc x86_64 |
 | Royal Revolt 2 | `com.flaregames.rrtournament` 12.11.0. Bản khác có thể đổi giao diện |
 | Tài khoản | Game tự đăng nhập qua Google Play services của máy. Hãy tự vào tới lâu đài trước. App này không hỏi và không đọc tài khoản |
@@ -142,7 +142,7 @@ App luôn ghi lý do dừng trên cửa sổ nổi, ở Bảng chính và trong 
 | "Game không nối được tới máy chủ dù đã thử lại nhiều lần" | App đã bấm nút thử lại của game vài lần, mỗi lần chờ lâu hơn. Kiểm tra mạng, rồi mở game bằng tay xem nó có đang chờ đăng nhập Google không. Vào được lâu đài thì bấm Tiếp tục |
 | "Game không còn ở trước màn hình" dù bạn không rời game | Có thứ đè lên game, như bảng tiện ích chơi game hoặc cảnh báo của hệ thống. Dòng lý do ghi gói nào đang che. Đóng nó rồi bấm Tiếp tục |
 | Game đứng hình hoặc đen màn hình | App chỉ báo và dừng. Android không cho app thường tắt app khác, nên bạn phải tự đóng rồi mở lại game |
-| Ghi màn hình tự ngắt khi khóa máy | Các bản Android mới dừng ghi màn hình khi khóa. Mở khóa rồi bấm Bắt đầu lại |
+| Ghi màn hình tự ngắt khi khóa máy | Các bản Android mới dừng ghi màn hình khi khóa. Mở khóa, bấm Tiếp tục rồi đồng ý lần nữa |
 
 Mục **Thiết bị** có nút sao chép thông tin máy để gửi kèm khi báo lỗi. Nhật ký lưu ra file được; hãy đọc qua trước khi gửi cho người khác.
 
