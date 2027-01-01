@@ -14,6 +14,7 @@ Bản đầu tiên.
 - Rương chỉ được mở sau hai lần nhìn liên tiếp đều thấy không có giá; không chắc thì tạm dừng.
 - Nhìn lại trước khi nhấc tay: màn hình đổi trong lúc app đang chạm thì app rút tay ra, không bấm nhầm nút vừa hiện.
 - Chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game.
+- Bấm Tạm dừng hoặc Dừng thì app không chạm vào game thêm lần nào, kể cả khi nó đang nhìn màn hình dở dang.
 - Chạy thử (Dry Run) bật sẵn, Kiểm tra nhận diện, dừng khẩn cấp.
 - Android tự đóng hộp thoại xin ghi màn hình, ví dụ vì máy vừa xoay, thì app hỏi lại chứ không coi là bạn từ chối.
 - Android không cho ghi màn hình dù bạn đã đồng ý, ví dụ vì sự đồng ý đã hết hạn, thì app báo lý do chứ không bị tắt ngang.

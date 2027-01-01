@@ -190,7 +190,7 @@ class AutomationEngine(
         }
         val handler = handlers.getValue(current)
         handler.request(session, current)?.let { request ->
-            val seen = observer.observe(request) ?: return waitForFrame()
+            val seen = unlessStopped { observer.observe(request) } ?: return waitForFrame()
             remember(seen)
             if (isHiding(seen)) return delay(tickMs(current))
             uncoverScreen(seen.screen, current)
@@ -316,7 +316,7 @@ class AutomationEngine(
 
     /** Từ lúc nhận diện tới lúc chạm có thể đã có hộp thoại mở ra, nên chỉ nhấc tay tại chỗ khi [anchor] còn nguyên. */
     private suspend fun touch(gesture: Gesture, anchor: DetectedElement, pressed: Boolean): GestureResult =
-        gestures.perform(gesture) { !handsOff && observer.stillThere(anchor, pressed) }
+        gestures.perform(gesture) { !handsOff && unlessStopped { observer.stillThere(anchor, pressed) } }
 
     /** Kiểm tra lần cuối sát lúc chạm: game vẫn ở trước và chưa có lệnh dừng khẩn cấp. */
     private fun mayTouch(): Boolean = !handsOff && device.status().let { it.gameInForeground && it.accessibilityReady && !it.locked }

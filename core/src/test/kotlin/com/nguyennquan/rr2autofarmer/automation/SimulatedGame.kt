@@ -14,7 +14,9 @@ import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
 import com.nguyennquan.rr2autofarmer.vision.SlotState
 import com.nguyennquan.rr2autofarmer.vision.UiElement
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * MÔ PHỎNG, chỉ để kiểm tra logic của engine. Đây không phải Royal Revolt 2 và kết quả ở đây không được tính là
@@ -101,6 +103,12 @@ class SimulatedGame(
 
     /** Thời gian máy cần để nhận diện một khung hình. */
     var lookMs = 0L
+
+    /** Thời gian của lần nhìn lại sát lúc nhấc tay. */
+    var relookMs = 0L
+
+    /** Nhận diện là phép tính liền một mạch: phiên bị dừng giữa chừng thì nó vẫn chạy tới hết rồi mới trả lời. */
+    private suspend fun think(ms: Long) = withContext(NonCancellable) { delay(ms) }
 
     /**
      * Những gì cửa sổ nổi của app đang che. Không che gì vẫn có thể là đứng sai chỗ, ví dụ trên các ô quân. [noticed]: bộ nhận diện
@@ -227,7 +235,7 @@ class SimulatedGame(
     override suspend fun observe(request: ObservationRequest): ScreenObservation? {
         if (throwOnObserve) error("lỗi giả lập")
         advance()
-        if (!pictureShowsTheGame()) return delay(lookMs).let { ScreenObservation(++frame, now(), FrameSize(1280, 720), ScreenKind.REWARD, 0.93f) }
+        if (!pictureShowsTheGame()) return think(lookMs).let { ScreenObservation(++frame, now(), FrameSize(1280, 720), ScreenKind.REWARD, 0.93f) }
         val hidden = cover
         val kind = (overlay ?: screen).takeUnless { it == hidden?.screen } ?: ScreenKind.UNKNOWN
         fun n(v: Int?) = NumberReading(v, 0.95f, v?.toString() ?: "?")
@@ -256,7 +264,7 @@ class SimulatedGame(
             else -> emptyList()
         }
         val seenAt = now()
-        delay(lookMs)
+        think(lookMs)
         return ScreenObservation(++frame, seenAt, FrameSize(1280, 720), kind, 0.95f, elements, numbers, hud, key, mustSee)
     }
 
@@ -267,6 +275,7 @@ class SimulatedGame(
     var looksDifferentWhenPressed = false
 
     override suspend fun stillThere(anchor: DetectedElement, pressed: Boolean): Boolean {
+        think(relookMs)
         advance()
         return !looksDifferentWhenPressed && elements().any { it.element == anchor.element && it.bounds == anchor.bounds && it.cost == anchor.cost }
     }

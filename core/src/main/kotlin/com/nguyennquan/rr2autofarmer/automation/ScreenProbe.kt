@@ -44,7 +44,7 @@ class ScreenProbe(
 
     private suspend fun look(): ProbeReading? {
         val started = now()
-        val seen = observer.observe(everything) ?: return null
+        val seen = unlessStopped { observer.observe(everything) } ?: return null
         if (seen.screen != last) log("Kiểm tra nhận diện: màn hình ${seen.screen.label}, độ tin cậy ${(seen.screenConfidence * 100).toInt()}%")
         last = seen.screen
         unknowns = if (seen.screen == ScreenKind.UNKNOWN) unknowns + 1 else 0

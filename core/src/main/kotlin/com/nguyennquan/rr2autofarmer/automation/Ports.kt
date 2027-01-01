@@ -5,6 +5,8 @@ import com.nguyennquan.rr2autofarmer.core.RectPx
 import com.nguyennquan.rr2autofarmer.vision.DetectedElement
 import com.nguyennquan.rr2autofarmer.vision.NumberField
 import com.nguyennquan.rr2autofarmer.vision.ScreenObservation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /** Những gì engine cần đọc ở khung hình kế tiếp; bộ nhận diện chỉ OCR đúng các vùng này. */
 data class ObservationRequest(val state: GameState, val numbers: Set<NumberField> = emptySet(), val battleHud: Boolean = false)
@@ -25,6 +27,9 @@ interface ScreenObserver {
      */
     fun clearView(needed: List<RectPx> = emptyList()): Boolean
 }
+
+/** Một lượt nhìn không ngắt giữa chừng được. Người dùng tạm dừng hay dừng trong lúc đó thì bỏ kết quả, không làm gì tiếp theo nó. */
+internal suspend inline fun <T> unlessStopped(look: () -> T): T = look().also { currentCoroutineContext().ensureActive() }
 
 /** Kéo ngón tay từ [from] tới [to] rồi giữ yên; tính từ lúc đặt xuống thì ngón tay ở trên màn hình [durationMs]. */
 data class HeroMove(val from: PointPx, val to: PointPx, val durationMs: Long)

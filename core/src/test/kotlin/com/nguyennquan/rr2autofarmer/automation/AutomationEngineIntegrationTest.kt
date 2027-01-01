@@ -722,6 +722,22 @@ class AutomationEngineIntegrationTest {
         assertEquals(2, e.stats.battles); assertEquals(2, e.stats.wins); assertEquals(HaltCause.BATTLE_LIMIT, e.now.cause)
     }
 
+    /** Lệnh của người dùng hay tới trong lúc app còn đang nhìn, mà một lượt nhìn thì không ngắt giữa chừng được. */
+    @Test fun `nothing is touched any more once the user paused or stopped`() {
+        for ((name, command) in listOf("tạm dừng" to AutomationEngine::pause, "dừng" to AutomationEngine::stop)) for (at in 500L..45_000L step 500) runTest {
+            val g = game().apply { lookMs = 1_700; relookMs = 300 }
+            val e = engine(g)
+            drive(e, 60_000) {
+                kotlinx.coroutines.delay(at)
+                command(e)
+                val gestures = g.gestures; val pressed = g.tapped.size to g.slotTaps
+                kotlinx.coroutines.delay(10_000)
+                assertEquals("$name lúc $at ms mà vẫn đặt ngón tay xuống", gestures, g.gestures)
+                assertEquals("$name lúc $at ms mà vẫn nhấn nút của game", pressed, g.tapped.size to g.slotTaps)
+            }
+        }
+    }
+
     @Test fun `a stop chosen by the user is not shown as a problem`() = runTest {
         val g = game()
         val paused = engine(g)

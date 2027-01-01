@@ -4,6 +4,7 @@ import com.nguyennquan.rr2autofarmer.vision.ScreenKind
 import com.nguyennquan.rr2autofarmer.vision.UiElement
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -45,6 +46,15 @@ class ScreenProbeTest {
         }
         assertTrue("đã nhận diện giao diện của app: $logs", shown.none { it?.observation?.screen == ScreenKind.REWARD })
         assertEquals(700L, shown.last()?.tookMs); assertEquals(0, g.gestures)
+    }
+
+    @Test fun `a look under way when the user stops is thrown away`() = runTest {
+        val g = SimulatedGame({ testScheduler.currentTime }).apply { lookMs = 10_000 }
+        val job = launch { probe(g).run { shown += it } }
+        advanceTimeBy(5_000)
+        job.cancelAndJoin()
+        assertTrue("lượt nhìn phải còn dở lúc dừng", testScheduler.currentTime > 10_000)
+        assertEquals(emptyList<String>(), logs); assertEquals(emptyList<ProbeReading?>(), shown)
     }
 
     @Test fun `a chest under the app's own window is uncovered`() = runTest {

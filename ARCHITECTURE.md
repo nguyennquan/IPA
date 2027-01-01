@@ -51,7 +51,7 @@ Nguyên tắc xuyên suốt: **nhận diện chỉ mô tả, quyết định ch�
 
 Khi game không còn ở trước, app chờ tối đa hai giây rồi mới tạm dừng, vì Android có lúc chưa biết cửa sổ nào ở trước. Trong hai giây đó không có cú chạm nào. Lý do tạm dừng ghi rõ thứ gì đang che game, và mức pin được đọc lại ngay lúc đó: thứ đang che có thể chính là cảnh báo pin yếu của hệ thống, khi ấy lý do đúng phải là pin.
 
-Lệnh Tạm dừng, Dừng cắt ngang bước đang chạy. Dừng khẩn cấp hủy cử chỉ trước, dừng vòng lặp sau. Ngón tay đã đặt xuống luôn được nhấc lên, kể cả khi bước bị cắt ngang.
+Lệnh Tạm dừng, Dừng cắt ngang bước đang chạy. Riêng một lượt nhìn thì không ngắt giữa chừng được: phiên đã dừng thì kết quả của lượt đó bị bỏ, không dẫn tới cú chạm nào (`unlessStopped`). Dừng khẩn cấp hủy cử chỉ trước, dừng vòng lặp sau. Ngón tay đã đặt xuống luôn được nhấc lên, kể cả khi bước bị cắt ngang.
 
 ## Máy trạng thái
 
