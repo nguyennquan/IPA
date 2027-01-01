@@ -1,5 +1,11 @@
 package com.nguyennquan.rr2autofarmer.capture
 
+import android.app.Activity
+import android.content.Intent
+import android.os.Binder
+import android.os.Bundle
+import android.os.Parcel
+import android.os.SystemClock
 import com.nguyennquan.rr2autofarmer.automation.FarmCommand
 import com.nguyennquan.rr2autofarmer.automation.RunMode
 import com.nguyennquan.rr2autofarmer.core.FrameSize
@@ -50,6 +56,36 @@ class CaptureTest {
         assertTrue("vẫn đang hỏi, app báo: ${rig.ui.notice}", Phone.asksForCapture())
         Phone.answerCapture(allow = true)
         awaitTrue("phiên bắt đầu", 30) { rig.ui.mode == RunMode.PROBE }
+    }
+
+    /** Máy chậm thì hộp thoại hiện muộn, và người dùng dễ bấm thêm lần nữa. */
+    @Test fun pressingTwiceAsksOnce() {
+        repeat(2) { rig.run(FarmCommand.PROBE) }
+        awaitTrue("hộp thoại xin ghi màn hình", 20) { Phone.asksForCapture() }
+        SystemClock.sleep(3_000)
+        assertEquals("số câu hỏi đang chờ", 1, Phone.captureQuestions)
+        Phone.answerCapture(allow = true)
+        awaitTrue("phiên bắt đầu", 30) { rig.ui.mode == RunMode.PROBE }
+    }
+
+    /** Hệ thống có quyền không nhận sự đồng ý vừa rồi, ví dụ vì nó đã hết hạn. App phải nói ra chứ không được tắt ngang. */
+    @Test fun explainsWhenTheSystemTurnsTheCaptureDown() {
+        val expired = object : Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean = throw SecurityException("đã hết hạn")
+        }
+        val answer = Intent().putExtras(Bundle().apply { putBinder("android.media.projection.extra.EXTRA_MEDIA_PROJECTION", expired) })
+        Phone.open(Phone.context.packageName)
+        // Từ Android 14 hệ thống chỉ cho dịch vụ ghi màn hình chạy khi người dùng đã đồng ý, mà ở đây chưa hỏi ai cả.
+        Phone.shell("appops set ${Phone.context.packageName} PROJECT_MEDIA allow")
+        try {
+            FarmForegroundService.start(Phone.context, Activity.RESULT_OK, answer)
+            awaitTrue("app giải thích vì sao không ghi được") { rig.ui.notice.orEmpty().contains("đã hết hạn") }
+        } finally {
+            Phone.shell("appops set ${Phone.context.packageName} PROJECT_MEDIA ignore")
+        }
+        SystemClock.sleep(2_000)
+        assertTrue("lời giải thích còn đó khi dịch vụ đã đóng: ${rig.ui.notice}", rig.ui.notice.orEmpty().contains("đã hết hạn"))
+        assertEquals(RunMode.NONE, rig.ui.mode); assertNull(rig.app.capture.geometry.value)
     }
 
     /** Như người dùng thật: bấm Bắt đầu lúc cầm máy dọc, rồi game mở ra và tự xoay ngang. */

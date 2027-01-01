@@ -129,19 +129,20 @@ object Phone {
                 captureButton(allow)?.let(::tap)
                 awaitTrue("hộp thoại xin ghi màn hình đóng lại") { captureButton(allow) == null }
             }
-            !waitsForCaptureAnswer()
+            captureQuestions == 0
         }
     }
 
-    /** Màn hình xin quyền của app còn mở, kể cả trong lúc hộp thoại của hệ thống đang được dựng lại. */
-    private fun waitsForCaptureAnswer(): Boolean {
-        var waits = false
-        onMain {
-            val monitor = ActivityLifecycleMonitorRegistry.getInstance()
-            waits = Stage.entries.filter { it != Stage.DESTROYED }.flatMap(monitor::getActivitiesInStage).any { it is CaptureConsentActivity && !it.isFinishing }
+    /** Số màn hình xin quyền của app còn chờ câu trả lời, kể cả trong lúc hộp thoại của hệ thống đang được dựng lại. */
+    val captureQuestions: Int
+        get() {
+            var open = 0
+            onMain {
+                val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+                open = Stage.entries.filter { it != Stage.DESTROYED }.flatMap(monitor::getActivitiesInStage).count { it is CaptureConsentActivity && !it.isFinishing }
+            }
+            return open
         }
-        return waits
-    }
 
     // --- màn hình ---
 
@@ -496,17 +497,20 @@ object Phone {
         return (windows + said + switches).joinToString("\n").take(2_600)
     }
 
-    /** Đặt một ngón tay ở [from], kéo tới [to] rồi nhấc lên. */
+    /**
+     * Đặt một ngón tay ở [from], kéo tới [to] rồi nhấc lên. Lúc nhấc thì không báo lỗi: nút dừng khẩn cấp có tác dụng ngay khi
+     * chạm xuống, nên cửa sổ của nó có thể đã đóng trước khi ngón tay nhấc và không còn ai nhận.
+     */
     fun drag(from: PointPx, to: PointPx, steps: Int = 20) {
         val down = SystemClock.uptimeMillis()
-        fun send(action: Int, at: PointPx) = check(send(down, action, at)) { "Hệ thống không nhận thao tác chạm" }
-        send(MotionEvent.ACTION_DOWN, from)
+        fun put(action: Int, at: PointPx) = check(send(down, action, at)) { "Hệ thống không nhận thao tác chạm" }
+        put(MotionEvent.ACTION_DOWN, from)
         for (i in 1..steps) {
             SystemClock.sleep(16)
-            send(MotionEvent.ACTION_MOVE, PointPx(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps))
+            put(MotionEvent.ACTION_MOVE, PointPx(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps))
         }
         if (steps == 0) SystemClock.sleep(50)
-        send(MotionEvent.ACTION_UP, to)
+        send(down, MotionEvent.ACTION_UP, to)
     }
 
     fun describe(): String = automation.windows.joinToString(" / ") { window ->

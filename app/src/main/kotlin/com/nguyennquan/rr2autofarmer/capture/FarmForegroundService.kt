@@ -72,12 +72,12 @@ class FarmForegroundService : Service() {
     private fun beginCapture(intent: Intent) {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
         ServiceCompat.startForeground(this, NOTIFICATION, notification(app.sessions.ui.value), type)
-        val data = IntentCompat.getParcelableExtra(intent, EXTRA_DATA, Intent::class.java)
-        val projection = data?.let { getSystemService(MediaProjectionManager::class.java).getMediaProjection(intent.getIntExtra(EXTRA_CODE, 0), it) }
         try {
+            val data = IntentCompat.getParcelableExtra(intent, EXTRA_DATA, Intent::class.java)
+            val projection = data?.let { getSystemService(MediaProjectionManager::class.java).getMediaProjection(intent.getIntExtra(EXTRA_CODE, 0), it) }
             app.capture.start(requireNotNull(projection) { "hệ thống không trả về quyền ghi màn hình" })
         } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
-            app.sessions.onCaptureRefused("Không ghi được màn hình: ${e.message}")
+            app.sessions.onCaptureRefused("Không ghi được màn hình, hãy thử bấm lại. Android báo: ${e.message}")
             if (watching == null) stopSelf()
             return
         }
