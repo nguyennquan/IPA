@@ -675,7 +675,7 @@ class AutomationEngineIntegrationTest {
             e.stop()
         }
         assertEquals(0, early); assertEquals(0, g.launches)
-        assertTrue(message, message.contains("mở lại sau"))
+        assertTrue(message, message.matches(Regex("Mở lại game sau [345] giây")))
         assertEquals(GameState.STOPPED, e.now.state)
     }
 

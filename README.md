@@ -111,7 +111,8 @@ Tắt **Chạy thử (Dry Run)**, bấm **Bắt đầu**, và ngồi xem vài tr
 | **Tạm dừng** trên cửa sổ nổi, trong app hoặc thông báo | Ngừng thao tác, giữ phiên và số liệu |
 | **Dừng** | Kết thúc phiên, lưu số liệu |
 | **Dừng khẩn cấp** | Nhả tay ngay, kết thúc phiên, ngừng ghi màn hình |
-| Về màn hình chính, mở app khác, kéo thanh thông báo xuống, khóa máy | App tự tạm dừng. Bấm Tiếp tục thì app đưa game trở lại rồi chạy tiếp |
+| Mở app khác, kéo thanh thông báo xuống, khóa máy | App tự tạm dừng. Bấm Tiếp tục thì app đưa game trở lại rồi chạy tiếp |
+| Về màn hình chính | App không biết bạn muốn thoát hay game tự đóng, nên cửa sổ nổi đếm ngược 10 giây rồi app mở lại game, tối đa 3 lần mỗi giờ. Muốn thoát thì bấm dừng trong lúc đó. Lúc chạy thử, hoặc khi đã tắt **Mở lại game khi game tự đóng** trong Cài đặt, app tạm dừng |
 | Tắt dịch vụ Trợ năng | App mất hẳn khả năng chạm |
 
 Khi bạn tự chạm vào màn hình trong lúc app đang giữ tay, Android hủy cú chạm của app.

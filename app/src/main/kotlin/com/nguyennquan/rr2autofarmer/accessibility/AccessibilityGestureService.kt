@@ -6,6 +6,7 @@ import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.content.Intent
 import android.graphics.Path
 import android.os.SystemClock
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import com.nguyennquan.rr2autofarmer.automation.GestureResult
@@ -108,9 +109,20 @@ class AccessibilityGestureService : AccessibilityService() {
                     override fun onCompleted(gestureDescription: GestureDescription?) = done.resume(true)
                     override fun onCancelled(gestureDescription: GestureDescription?) = done.resume(false)
                 }
-                if (!dispatchGesture(gesture, result, null)) done.resume(false)
+                if (!isAccepted(gesture, result)) done.resume(false)
             }
         }
+    }
+
+    /**
+     * Người dùng có thể tắt dịch vụ đúng lúc này. Khi hệ thống đã gỡ nó mà app chưa được báo, Android 11 không trả lời "không nhận"
+     * mà ném NullPointerException của chính nó (trong AccessibilityServiceConnection.dispatchGesture) sang app.
+     */
+    private fun isAccepted(gesture: GestureDescription, result: GestureResultCallback): Boolean = try {
+        dispatchGesture(gesture, result, null)
+    } catch (e: NullPointerException) {
+        Log.w("RR2AutoFarmer", "Hệ thống gỡ dịch vụ Trợ năng đúng lúc app gửi cử chỉ", e)
+        false
     }
 
     companion object {

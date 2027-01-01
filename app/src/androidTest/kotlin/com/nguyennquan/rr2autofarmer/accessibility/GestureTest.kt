@@ -126,6 +126,24 @@ class GestureTest {
         awaitTrue("nhấc tay tại chỗ thì nút được nhấn") { Simulator.journal.scene != Scene.CASTLE }
     }
 
+    /**
+     * Người dùng tắt Trợ năng đúng lúc app gửi cử chỉ: hệ thống đã gỡ dịch vụ mà app chưa được báo. Android 11 khi đó không trả lời
+     * mà ném lỗi của chính nó sang app. Giữ main thread bận thì app đứng yên trong khoảnh khắc ấy.
+     */
+    @Test fun aGestureSentWhileTheServiceIsBeingRemovedIsRefused() {
+        Simulator.start(Scene.TOUCHPAD)
+        val service = AccessibilityGestureService.connected.value!!
+        val result = Phone.whileTheAppHearsNothing {
+            Phone.shell("settings delete secure enabled_accessibility_services")
+            awaitTrue("hệ thống gỡ dịch vụ") { "Service[label=" !in Phone.shell("dumpsys accessibility") }
+            assertEquals("app chưa được báo", service, AccessibilityGestureService.connected.value)
+            runBlocking { service.touch(GesturePlan.of(Gesture.Tap(PointPx(200f, 200f))), Phone.size) { true } }
+        }
+        assertEquals(GestureResult.REFUSED, result)
+        awaitTrue("app được báo là dịch vụ đã tắt") { AccessibilityGestureService.connected.value == null }
+        assertEquals(0, Simulator.journal.touches)
+    }
+
     @Test fun nothingIsSentWithoutTheService() {
         rig.start(FarmCommand.PROBE)
         Simulator.start(Scene.TOUCHPAD)

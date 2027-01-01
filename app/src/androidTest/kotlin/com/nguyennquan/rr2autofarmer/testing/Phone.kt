@@ -12,6 +12,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.Choreographer
@@ -78,6 +80,14 @@ object Phone {
     fun begin(command: String) = automation.executeShellCommand(command).close()
 
     fun onMain(action: () -> Unit) = instrumentation.runOnMainSync(action)
+
+    /** Làm [action] trong lúc main thread của app bị giữ, nên app chưa nhận được tin nào của hệ thống. */
+    fun <T> whileTheAppHearsNothing(action: () -> T): T {
+        val held = CountDownLatch(1); val done = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post { held.countDown(); done.await() }
+        held.await()
+        return try { action() } finally { done.countDown() }
+    }
 
     // --- quyền ---
 

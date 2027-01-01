@@ -12,6 +12,7 @@ import com.nguyennquan.rr2autofarmer.testing.Evidence
 import com.nguyennquan.rr2autofarmer.testing.FarmRig
 import com.nguyennquan.rr2autofarmer.testing.Phone
 import com.nguyennquan.rr2autofarmer.testing.Phone.area
+import com.nguyennquan.rr2autofarmer.testing.Phone.label
 import com.nguyennquan.rr2autofarmer.testing.Scene
 import com.nguyennquan.rr2autofarmer.testing.Simulator
 import com.nguyennquan.rr2autofarmer.testing.TouchPanel
@@ -29,7 +30,11 @@ import org.junit.Test
 class InterruptionTest {
     @get:Rule val rig = FarmRig()
 
-    @Before fun play() = rig.playForReal()
+    /** Cửa sổ nổi giữ cỡ cũ giữa các phiên. Thu nhỏ là cỡ người dùng thấy nhiều nhất, nên mọi điều app cần nói phải đọc được ở đó. */
+    @Before fun play() {
+        rig.playForReal()
+        Phone.onMain { rig.app.overlay.collapsed = true }
+    }
 
     @After fun restore() {
         Phone.closeNotifications()
@@ -140,9 +145,12 @@ class InterruptionTest {
         awaitTrue("game được mở lại và chơi tiếp", 60) { Simulator.journal.touches > before + 3 }
     }
 
+    /** App không phân biệt được game tự đóng với người dùng về màn hình chính, nên phải báo trước, kể cả khi cửa sổ nổi đang thu nhỏ. */
     @Test fun aGameThatClosedIsOpenedAgain() {
         startLongBattle()
         Phone.shell("am force-stop ${Simulator.PACKAGE}")
+        await("cửa sổ nổi thu nhỏ báo sắp mở lại game") { Phone.nodes().firstOrNull { it.label.orEmpty().startsWith("Mở lại game sau") && it.isVisibleToUser } }
+        Evidence.picture("cua-so-noi-bao-mo-lai-game")
         awaitTrue("game được mở lại", 60) { Phone.frontPackage() == Simulator.PACKAGE }
         awaitTrue("vòng lặp chạy tiếp sau khi game khởi động lại", 120) { Simulator.journal.battles > 0 || Simulator.journal.scene == Scene.BATTLE }
     }
@@ -216,10 +224,23 @@ class InterruptionTest {
         Simulator.interrupt(Scene.STRANGE)
         val before = Simulator.journal.touches
         rig.awaitPause(HaltCause.UNKNOWN_SCREEN, 90)
+        await("cửa sổ nổi thu nhỏ nói vì sao tạm dừng") { Phone.find("Tạm dừng: ${HaltCause.UNKNOWN_SCREEN.label}") }
         assertEquals("không bấm bừa trên màn hình lạ", before, Simulator.journal.touches)
         Simulator.interrupt(Scene.CASTLE)
         rig.run(FarmCommand.RESUME)
         awaitTrue("đánh tiếp một trận", 240) { Simulator.journal.battles >= 1 }
+    }
+
+    /** Lúc chạy thử, người dùng tự bấm qua màn hình lạ, nên phải thấy app đang không hiểu màn hình nào mà không cần mở rộng cửa sổ nổi. */
+    @Test fun aDryRunSaysWhenItDoesNotKnowTheScreen() {
+        rig.configure { this }
+        rig.start()
+        Simulator.interrupt(Scene.STRANGE)
+        await("cửa sổ nổi thu nhỏ nói gặp màn hình lạ", 60) { Phone.find(HaltCause.UNKNOWN_SCREEN.label) }
+        Evidence.picture("cua-so-noi-man-hinh-la")
+        Simulator.interrupt(Scene.CASTLE)
+        awaitTrue("lời nhắn mất đi khi đã nhận ra màn hình", 60) { Phone.find(HaltCause.UNKNOWN_SCREEN.label) == null }
+        assertEquals("chạy thử không chạm vào game", 0, Simulator.journal.touches)
     }
 
     @Test fun aWeakBatteryStopsTheSession() {
@@ -228,6 +249,7 @@ class InterruptionTest {
         awaitTrue("phiên ngừng", 30) { rig.ui.engine.state in GameState.RESTING }
         assertEquals("${rig.ui.engine.message}\n${Phone.whyDark()}", HaltCause.LOW_BATTERY, rig.ui.engine.cause)
         assertEquals(GameState.STOPPED, rig.ui.engine.state)
+        await("cửa sổ nổi thu nhỏ nói vì sao dừng") { Phone.find("Đã dừng: ${HaltCause.LOW_BATTERY.label}") }
         assertEquals(0, rig.touchesDuring(5))
     }
 

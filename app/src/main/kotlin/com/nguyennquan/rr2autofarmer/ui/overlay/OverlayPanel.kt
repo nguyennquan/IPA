@@ -67,16 +67,33 @@ private fun title(ui: SessionUi): String = when (ui.mode) {
     RunMode.FARM -> ui.engine.state.label
 }
 
-/** Rộng cố định, vừa đủ tên trạng thái dài nhất: nếu co giãn theo chữ thì nút dừng khẩn cấp chạy khỏi ngón tay đang bấm tới. */
+/** Điều app cần người dùng biết: sắp mở lại game, không hiểu màn hình lúc chạy thử, hay vì sao nó tự dừng. */
+private fun news(ui: SessionUi): String? {
+    val message = ui.engine.message
+    return when {
+        message.isEmpty() || ui.mode == RunMode.PREPARING || ui.mode == RunMode.PROBE -> null
+        ui.isWorking -> message
+        else -> "${ui.engine.state.label}: $message"
+    }
+}
+
+/**
+ * Rộng cố định, vừa đủ tên trạng thái dài nhất: nếu co giãn theo chữ thì nút dừng khẩn cấp chạy khỏi ngón tay đang bấm tới.
+ * Có điều cần báo thì câu đó chiếm cả hai dòng: app tự thu nhỏ cửa sổ khi không hiểu màn hình, nên không thể chỉ báo ở bảng mở rộng.
+ */
 @Composable
 private fun Pill(ui: SessionUi, run: (FarmCommand) -> Unit, expand: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
-    val farming = ui.mode == RunMode.FARM
+    val news = news(ui)
+    val counting = ui.mode == RunMode.FARM && news == null
     Column(
         Modifier.clickable(onClickLabel = "Mở rộng", role = Role.Button, onClick = expand).width(148.dp).heightIn(min = 44.dp).padding(start = 12.dp, end = 4.dp),
         Arrangement.Center,
     ) {
-        Text(title(ui), maxLines = if (farming) 1 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-        if (farming) Text("+${DisplayText.number(ui.stats.earnedPearls)}", color = Palette.Pearl, style = MaterialTheme.typography.labelLarge)
+        Text(
+            news ?: title(ui), color = if (news == null) Palette.Paper else Palette.Ember,
+            maxLines = if (counting) 1 else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,
+        )
+        if (counting) Text("+${DisplayText.number(ui.stats.earnedPearls)}", color = Palette.Pearl, style = MaterialTheme.typography.labelLarge)
     }
     if (ui.isWorking) Box(
         Modifier.size(44.dp).emergencyStop(run)

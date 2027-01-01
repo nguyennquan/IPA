@@ -15,10 +15,12 @@ Bản đầu tiên.
 - Nhìn lại trước khi nhấc tay: màn hình đổi trong lúc app đang chạm thì app rút tay ra, không bấm nhầm nút vừa hiện.
 - Chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game.
 - Bấm Tạm dừng hoặc Dừng thì app không chạm vào game thêm lần nào, kể cả khi nó đang nhìn màn hình dở dang.
+- Tắt Trợ năng đúng lúc app đang chạm vào game thì app tạm dừng và ghi rõ lý do, không báo nhầm là lỗi trong app.
 - Chạy thử (Dry Run) bật sẵn, Kiểm tra nhận diện, dừng khẩn cấp.
 - Android tự đóng hộp thoại xin ghi màn hình, ví dụ vì máy vừa xoay, thì app hỏi lại chứ không coi là bạn từ chối.
 - Android không cho ghi màn hình dù bạn đã đồng ý, ví dụ vì sự đồng ý đã hết hạn, thì app báo lý do chứ không bị tắt ngang.
 - Dừng theo số trận, thời gian, mục tiêu ngọc tím, vàng, thức ăn, pin và số trận thua liên tiếp. Hết giờ thì không mở trận mới; trận đang đánh vẫn được đánh xong và nhận thưởng.
+- Cửa sổ nổi đang thu nhỏ vẫn nói vì sao app tự dừng, app không hiểu màn hình nào, và khi nào game sắp được mở lại.
 - Cửa sổ nổi kéo được, tự tránh chỗ sắp chạm, tự dời đi khi che thứ app cần đọc, tránh chỗ camera khoét màn hình. Nút dừng khẩn cấp nằm yên một chỗ và có tác dụng ngay khi chạm xuống.
 - Căn chỉnh trên điện thoại: khoanh vùng, cắt ảnh mẫu, thử đọc số, đo độ chính xác, xuất và nhập cấu hình.
 - Khôi phục khi mất mạng, game tắt, hộp thoại lạ, màn hình đen, đồng hồ trận đứng yên. Tạm dừng thì ghi rõ lý do: thứ gì đang che game, máy chủ không nối được, pin yếu.

@@ -351,7 +351,7 @@ class AutomationEngine(
         }
         val left = REOPEN_AFTER_MS - (now() - since)
         if (left > 0) {
-            state.update { it.copy(message = "Game đã đóng hoặc bị thu xuống nền, mở lại sau ${(left + 999) / 1000} giây") }
+            state.update { it.copy(message = "Mở lại game sau ${(left + 999) / 1000} giây") }
             return delay(minOf(left, 500))
         }
         cancelReopening()
