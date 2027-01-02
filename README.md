@@ -37,7 +37,7 @@ App không tự chọn thay bạn. Khi chưa chọn, app chỉ đọc và ghi nh
 
 | | |
 |---|---|
-| Android | 8.0 trở lên (API 26). Test tự động chạy trên Android 11, 13, 14, 15 và 16 |
+| Android | 8.0 trở lên (API 26). Test tự động chạy trên Android 11, 13, 14, 15, 16 và 17 |
 | CPU | ARM64 (hầu hết điện thoại) hoặc x86_64 |
 | Royal Revolt 2 | `com.flaregames.rrtournament` 12.11.0. Bản khác có thể đổi giao diện |
 | Tài khoản | Game tự đăng nhập qua Google Play services của máy. Hãy tự vào tới lâu đài trước. App này không hỏi và không đọc tài khoản |
@@ -73,6 +73,8 @@ Trên Android 13 trở lên, công tắc có thể bị mờ vì app không cài
 2. Quay lại app, bấm **Mở thông tin ứng dụng**.
 3. Bấm dấu ba chấm ở góc trên bên phải, chọn **Cho phép cài đặt bị hạn chế** (Allow restricted settings).
 4. Bật lại dịch vụ.
+
+Máy đang bật **Bảo vệ nâng cao** (Advanced Protection, có từ Android 16) thì không dùng được app: chế độ này chặn cài ứng dụng ngoài CH Play, và từ Android 17 chặn cả dịch vụ Trợ năng của app không phải công cụ hỗ trợ người khuyết tật. Bình thường nó tắt. Nếu bạn cần lớp bảo vệ đó thì đừng tắt nó chỉ để chạy app này.
 
 App dùng Trợ năng để chạm thay bạn, biết khi nào bạn rời game, và hiện cửa sổ nổi. App không đọc chữ trong ứng dụng khác.
 

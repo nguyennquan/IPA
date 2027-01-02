@@ -89,6 +89,13 @@ class SafetyManagerTest {
         assertEquals(DeviceVerdict.Pause(HaltCause.OVERHEATED), verdict(healthy.copy(batteryTemperatureC = 46f)))
     }
 
+    /** Các bản Android mới tự ngắt ghi màn hình khi khóa máy. Điều người dùng cần biết là máy đã khóa, không phải quyền vừa mất. */
+    @Test fun `locking the phone is the reason even when the lock also ends the screen capture`() {
+        listOf(healthy.copy(locked = true), healthy.copy(screenOn = false)).forEach {
+            assertEquals(DeviceVerdict.Pause(HaltCause.SCREEN_LOCKED), safety.checkDevice(it.copy(captureReady = false), GameState.IN_BATTLE))
+        }
+    }
+
     @Test fun `a game that fell back to the home screen is relaunched only when allowed`() {
         val home = healthy.copy(gameInForeground = false, homeInForeground = true)
         assertEquals(DeviceVerdict.Relaunch, safety.checkDevice(home, GameState.IN_BATTLE))

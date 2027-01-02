@@ -1,12 +1,9 @@
 package com.nguyennquan.rr2autofarmer.capture
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
-import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.HandlerThread
@@ -17,10 +14,8 @@ import com.nguyennquan.rr2autofarmer.vision.Frame
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
@@ -35,9 +30,7 @@ import org.opencv.imgproc.Imgproc
  * nếu lúc đó ghi theo chiều dọc rồi đổi cỡ khi game xoay ngang thì trên Android 14 hình bị thu nhỏ và lệch cho tới hết phiên.
  */
 class ScreenCaptureManager(context: Context) {
-    private class Capture(val projection: MediaProjection, val display: VirtualDisplay, val reader: ImageReader, val picture: FrameSize) {
-        var held: Image? = null
-    }
+    private class Capture(val projection: MediaProjection, val display: VirtualDisplay, val picture: LatestPicture, val size: FrameSize)
 
     private val screen = RealDisplay(context)
     private val handler by lazy { Handler(HandlerThread("rr2-capture").apply { start() }.looper) }
@@ -46,29 +39,36 @@ class ScreenCaptureManager(context: Context) {
     private val rgb by lazy { Mat() }
     private var capture: Capture? = null
     private var frames = 0L
-    private val pictures = MutableStateFlow(0L)
 
     private val current = MutableStateFlow<CaptureGeometry?>(null)
 
     /** Của lượt nhìn gần nhất; `null` khi không ghi màn hình. */
     val geometry: StateFlow<CaptureGeometry?> = current.asStateFlow()
 
+    /** Lần ghi hình đang chạy đã cho khung hình nào chưa. */
+    val hasPicture: Boolean get() = synchronized(lock) { capture?.picture?.read { true } } ?: false
+
     /** @throws SecurityException khi hệ thống không chấp nhận quyền ghi màn hình này nữa. */
     fun start(projection: MediaProjection) {
         stop()
-        val picture = CaptureGeometry.picture(screen.size)
+        val size = CaptureGeometry.picture(screen.size)
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() = release(projection)
         }, handler)
-        val reader = newReader(picture)
-        val display = checkNotNull(
-            projection.createVirtualDisplay(
-                "RR2 Auto Farmer", picture.width, picture.height, screen.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, handler,
-            ),
-        ) { "hệ thống không tạo được màn hình ảo để ghi" }
+        val picture = LatestPicture(size, handler)
+        val display = try {
+            checkNotNull(
+                projection.createVirtualDisplay(
+                    "RR2 Auto Farmer", size.width, size.height, screen.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, picture.surface, null, handler,
+                ),
+            ) { "hệ thống không tạo được màn hình ảo để ghi" }
+        } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) {
+            picture.close()
+            throw e
+        }
         synchronized(lock) {
-            capture = Capture(projection, display, reader, picture)
-            current.value = CaptureGeometry.of(screen.size, picture)
+            capture = Capture(projection, display, picture, size)
+            current.value = CaptureGeometry.of(screen.size, size)
         }
     }
 
@@ -83,16 +83,14 @@ class ScreenCaptureManager(context: Context) {
     suspend fun <T> withFrame(now: Long, hidden: () -> List<RectPx> = ::emptyList, block: suspend (Frame) -> T): T? = oneReader.withLock {
         val geometry = synchronized(lock) {
             val target = capture ?: return null
-            val image = target.held ?: return null
-            CaptureGeometry.of(screen.size, target.picture).also { current.value = it; copy(image, it.content) }
+            target.picture.read { image -> CaptureGeometry.of(screen.size, target.size).also { current.value = it; copy(image, it.content) } } ?: return null
         }
         block(Frame(++frames, now, rgb, hidden().map(geometry::toFrame).filter { it.width > 0 && it.height > 0 }))
     }
 
     /** Chờ hệ thống vẽ xong một ảnh mới. Hết [limitMs] mà chưa có nghĩa là màn hình đứng yên, ảnh đang giữ vẫn đúng. */
     suspend fun awaitNewPicture(limitMs: Long) {
-        val known = pictures.value
-        withTimeoutOrNull(limitMs) { pictures.first { it != known } }
+        synchronized(lock) { capture?.picture }?.awaitNew(limitMs)
     }
 
     private fun copy(image: Image, content: RectPx) {
@@ -104,37 +102,15 @@ class ScreenCaptureManager(context: Context) {
         wrapped.release()
     }
 
-    // PixelFormat.RGBA_8888 là định dạng VirtualDisplay vẽ ra; chú thích của ImageReader chỉ liệt kê ImageFormat.
-    @SuppressLint("WrongConstant")
-    private fun newReader(size: FrameSize) = ImageReader.newInstance(size.width, size.height, PixelFormat.RGBA_8888, MAX_IMAGES).apply {
-        setOnImageAvailableListener(::keepNewest, handler)
-    }
-
-    private fun keepNewest(source: ImageReader) {
-        synchronized(lock) {
-            val target = capture?.takeIf { it.reader === source } ?: return
-            val newest = source.acquireLatestImage() ?: return
-            target.held?.close()
-            target.held = newest
-        }
-        pictures.value++
-    }
-
     private fun release(projection: MediaProjection) {
         val ended = synchronized(lock) {
             val target = capture?.takeIf { it.projection === projection } ?: return
             capture = null
             current.value = null
-            target.held?.close()
             target
         }
         ended.display.release()
-        ended.reader.close()
+        ended.picture.close()
         ended.projection.stop()
-    }
-
-    private companion object {
-        // Một ảnh đang giữ và hai ảnh để acquireLatestImage() bỏ được ảnh cũ.
-        const val MAX_IMAGES = 3
     }
 }

@@ -61,6 +61,49 @@ class TemplateMatcherTest {
         assertEquals(1.03f, scaleWhen(goodEnough = 1f), 0.015f)
     }
 
+    private val blue = Pictures.button(128, Scalar(245.0, 200.0, 95.0), Scalar(40.0, 110.0, 200.0))
+    private val violet = Pictures.button(128, Scalar(170.0, 70.0, 200.0), Scalar(235.0, 190.0, 245.0))
+
+    /** Viền nút gồm những nét rộng hai, ba điểm ảnh: lệch nửa điểm là nét nọ đã đè lên nét kia. */
+    @Test fun `a button drawn between two pixels is recognised as surely as one drawn on them`() {
+        for (light in listOf(1.0, 0.45)) for (between in listOf(false, true)) {
+            val frame = Pictures.noise(1280, 360, seed = 5, blur = 5.0, high = 170.0)
+            Pictures.paste(frame, if (between) Pictures.betweenPixels(blue, 1.0) else blue, 700, 190, 1.0, light)
+            val hit = TemplateMatcher.find(frame, template(blue, "blue").rimOnly(), RectPx(0, 0, 1280, 360), listOf(1f, 0.8f), 0.6f)
+            assertTrue("độ sáng $light, giữa hai điểm ảnh: $between, $hit", hit != null && hit.score >= 0.9f)
+        }
+    }
+
+    /** Trên ảnh thu nhỏ, nét mảnh rơi vào đâu so với lưới điểm ảnh là điểm số đổi nhiều; bước lọc thô không được loại nhầm vì thế. */
+    @Test fun `a button is found wherever it falls on the pixel grid`() {
+        val icon = template(blue, "blue").rimOnly()
+        val missed = ArrayList<String>()
+        for (size in listOf(1.0, 0.8)) for (light in listOf(1.0, 0.45)) for (x in 0..3) for (y in 0..3) for (between in listOf(false, true)) {
+            val frame = Pictures.noise(640, 300, seed = 5, blur = 5.0, high = 170.0)
+            Pictures.paste(frame, if (between) Pictures.betweenPixels(blue, size) else blue, 300 + x, 150 + y, size, light)
+            val hit = TemplateMatcher.find(frame, icon, RectPx(0, 0, 640, 300), listOf(1f, 0.8f), 0.77f)
+            if (hit == null || abs(hit.bounds.left - 300 - x) > 2 || abs(hit.bounds.top - 150 - y) > 2) missed += "cỡ $size, sáng $light, ($x, $y), giữa hai điểm ảnh $between: $hit"
+        }
+        assertEquals(emptyList<String>(), missed)
+    }
+
+    /** So lại từng điểm quanh chỗ đã thấy là phần đắt nhất của phép tìm, tăng theo bình phương của khoảng này. */
+    @Test fun `the sharper the first search, the fewer places are compared again`() {
+        val icon = template(gold, "gold")
+        assertEquals("icon thường", 32, icon.leeway(192))
+        assertEquals("viền nút", 19, icon.rimOnly().leeway(192))
+        assertEquals("nút nhỏ vẫn còn vài điểm để dò", 4, icon.rimOnly().leeway(20))
+    }
+
+    @Test fun `buttons of the same shape in two colours are found by one search`() {
+        val frame = Pictures.noise(1280, 360, seed = 5, blur = 5.0, high = 170.0)
+        Pictures.paste(frame, blue, 300, 190, 1.0)
+        Pictures.paste(frame, violet, 700, 190, 1.0)
+        val both = template(blue, "blue").rimOnly().alongside(listOf(template(violet, "violet").rimOnly()))
+        val found = TemplateMatcher.findAll(frame, both, RectPx(0, 0, 1280, 360), listOf(1f), 0.72f, 4, 0.8f).map { it.bounds.left }.sorted()
+        assertEquals(listOf(300, 700), found)
+    }
+
     @Test fun `a glinting coin is found at any moment`() {
         val moments = List(Pictures.MOMENTS) { Pictures.coin(64, it) }
         val coin = IconTemplate.averageOf("coin", moments, 64f)

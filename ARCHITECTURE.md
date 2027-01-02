@@ -141,7 +141,9 @@ Game không có auto battle, và app không có bản đồ. Điều app biết,
 
 ## Ghi màn hình và cử chỉ
 
-- `ScreenCaptureManager` giữ đúng một khung hình mới nhất trong `ImageReader`. Cạnh ngắn bị giới hạn ở 1080 pixel để tiết kiệm bộ nhớ.
+- `ScreenCaptureManager` giữ đúng một khung hình mới nhất. Cạnh ngắn bị giới hạn ở 1080 pixel để tiết kiệm bộ nhớ.
+- `LatestPicture` lấy mọi ảnh ra khỏi `ImageReader` ngay khi chúng tới, kể cả lúc chưa ai cần. Chỉ cần sót một ảnh trong hàng đợi là các ảnh sau thay thế nó trong im lặng: `ImageReader` không báo thêm lần nào, và lần ghi hình đó không còn cho khung hình mới.
+- Một lần ghi hình chưa từng cho khung hình nào thì lệnh kế tiếp của người dùng bỏ nó và xin lần mới.
 - Nơi ghi hình được tạo một lần cho cả phiên, luôn nằm ngang như game, dù người dùng thường bấm Bắt đầu lúc máy còn đứng dọc. Trước đây nơi ghi đổi cỡ theo màn hình, và trên emulator Android 14 app không nhận ra game nữa sau khi máy xoay.
 - `CaptureGeometry` tính phần nào của ảnh là màn hình lúc này (Android giữ đúng tỷ lệ và đặt vào giữa), và đổi tọa độ khung hình sang tọa độ màn hình.
 - `FarmForegroundService` có kiểu `mediaProjection`. Mỗi lần bắt đầu cần một lần đồng ý mới của người dùng.
@@ -152,8 +154,9 @@ Game không có auto battle, và app không có bản đồ. Điều app biết,
 - Về tới lâu đài, `ResourceTracker` coi mọi số dư là cũ cho tới khi đọc lại được trong chính lần đó. Nếu chỉ dùng số đã nhớ thì ngọc tím vừa kiếm được không được cộng, mà cũng không ai biết là nó chưa được đọc.
 - App phải biết chính xác cửa sổ nằm đâu, vì chữ nằm dưới cửa sổ bị bỏ qua. Từ Android 11, cửa sổ xin hệ thống đừng tự nhường chỗ cho thanh nào (`fitInsetsTypes = 0`), nên nó nằm đúng tọa độ đã xin và app dùng thẳng tọa độ đó. Không hỏi lại `View`: khi cửa sổ vừa hiện đã phải dời, Android 13 trở lên có lúc gửi muộn vị trí cũ và không sửa lại.
 - Khi thu nhỏ, cửa sổ có cỡ cố định và ô dừng khẩn cấp luôn ở một chỗ, dù tên trạng thái dài ngắn khác nhau. Lý do tự dừng và lời báo sắp mở lại game cũng hiện ngay ở cỡ này, vì chính app hay thu nhỏ cửa sổ lúc gặp chuyện. Ô dừng khẩn cấp tác dụng ngay khi ngón tay chạm xuống. Cửa sổ có cờ `FLAG_SPLIT_TOUCH`; thiếu nó thì Android bỏ cú bấm của người dùng trong lúc một ngón khác đang tì lên game.
-- Android hủy mọi ngón tay đang đặt trên màn hình khi một cử chỉ mới bắt đầu, kể cả ngón của người dùng đang nhấn Dừng. Vì vậy `GestureDispatcher` chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game. Nếu hai bên vẫn trùng đúng một lúc, cửa sổ nổi tự hoàn tất cú bấm của người dùng.
-- Ngón tay do phần mềm đặt, như khi điều khiển điện thoại từ máy tính, thì khác ngón tay thật: Android không hủy cử chỉ đang chạy của app, mà có lúc chuyển phần sau của cử chỉ đó cho chính cửa sổ nổi. Cửa sổ nhận ra cử chỉ của app bằng hai dấu hiệu: mỗi cú nhấn có một thời điểm đặt xuống riêng (`MotionEvent.downTime`), và Android 13, 14 đánh dấu sự kiện do dịch vụ Trợ năng gửi. Phải có dấu thứ hai, vì khi app đang tì hai ngón, Android 14 tách một ngón ra và gán cho nó thời điểm của cú nhấn có sẵn. Nhận ra rồi thì cửa sổ không để cử chỉ đó kéo mình đi, và hoàn tất cú bấm của người dùng tại chỗ.
+- Khi một cử chỉ mới bắt đầu, Android (ít nhất tới bản 14) hủy mọi ngón tay đang đặt trên màn hình, kể cả ngón của người dùng đang nhấn Dừng. Vì vậy `GestureDispatcher` chờ người dùng bấm xong trong cửa sổ nổi rồi mới chạm vào game. Nếu hai bên vẫn trùng đúng một lúc, cửa sổ nổi tự hoàn tất cú bấm của người dùng.
+- Chiều ngược lại, khi ngón tay thật của người dùng chạm xuống giữa lúc app đang tì tay: tới Android 15, hệ thống tự hủy cử chỉ của app. Từ Android 16 thì không (`MotionEventInjector.onMotionEvent` chỉ còn chuyển tiếp sự kiện), nên lúc nhìn lại trước khi nhấc tay, `GestureDispatcher` hỏi thêm cửa sổ nổi có đang được bấm không. Có thì app rút tay, không nhấn nút của game.
+- Ngón tay do phần mềm đặt, như khi điều khiển điện thoại từ máy tính, thì bản Android nào cũng không hủy cử chỉ đang chạy của app, mà có lúc chuyển phần sau của cử chỉ đó cho chính cửa sổ nổi. Cửa sổ nhận ra cử chỉ của app bằng hai dấu hiệu: mỗi cú nhấn có một thời điểm đặt xuống riêng (`MotionEvent.downTime`), và Android 13, 14 đánh dấu sự kiện do dịch vụ Trợ năng gửi. Phải có dấu thứ hai, vì khi app đang tì hai ngón, Android 14 tách một ngón ra và gán cho nó thời điểm của cú nhấn có sẵn. Nhận ra rồi thì cửa sổ không để cử chỉ đó kéo mình đi, và hoàn tất cú bấm của người dùng tại chỗ.
 
 ## Kiểm tra nhận diện
 

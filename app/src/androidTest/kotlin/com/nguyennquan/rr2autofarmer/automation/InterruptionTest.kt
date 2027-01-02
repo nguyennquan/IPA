@@ -56,11 +56,12 @@ class InterruptionTest {
     @Test fun emergencyStopLetsGoAtOnce() {
         startLongBattle()
         val stop = await("nút dừng khẩn cấp trên cửa sổ nổi") { Phone.find(FarmCommand.EMERGENCY_STOP.label) }
-        val pressed = SystemClock.elapsedRealtime()
-        Phone.tap(stop)
+        val finger = Phone.press(stop.area.center); val pressed = finger.since
         var touches = Simulator.journal.touches; var lastTouch = pressed
-        while (SystemClock.elapsedRealtime() - pressed < 5_000) {
-            Simulator.journal.touches.let { if (it != touches) { touches = it; lastTouch = SystemClock.elapsedRealtime() } }
+        SystemClock.sleep(50)
+        finger.lift()
+        while (SystemClock.uptimeMillis() - pressed < 5_000) {
+            Simulator.journal.touches.let { if (it != touches) { touches = it; lastTouch = SystemClock.uptimeMillis() } }
             SystemClock.sleep(20)
         }
         val delay = lastTouch - pressed
@@ -178,12 +179,23 @@ class InterruptionTest {
         awaitTrue("chơi tiếp sau khi cho phép lại", 60) { Simulator.journal.touches > before + 3 }
     }
 
+    /** Không có ảnh thì bấm Tiếp tục bao nhiêu lần với lần ghi hình đó cũng vô ích, nên app phải xin một lần ghi hình mới. */
+    @Test fun aCaptureWithoutPicturesIsAskedForAgain() {
+        startLongBattle()
+        rig.losePictures()
+        rig.awaitPause(HaltCause.CAPTURE_LOST)
+        rig.run(FarmCommand.RESUME)
+        Phone.answerCapture(allow = true)
+        val before = Simulator.journal.touches
+        awaitTrue("chơi tiếp với lần ghi hình mới", 60) { Simulator.journal.touches > before + 3 }
+    }
+
     /** Các bản Android mới ngừng ghi màn hình khi máy khóa; khi đó Tiếp tục phải xin lại quyền. */
     @Test fun lockingTheScreenPausesAndTheSessionGoesOnAfterUnlocking() {
         startLongBattle()
         Phone.shell("input keyevent KEYCODE_SLEEP")
-        awaitTrue("tạm dừng khi tắt màn hình", 30) { rig.ui.engine.state == GameState.PAUSED }
-        assertTrue("lý do: ${rig.ui.engine.cause}", rig.ui.engine.cause in setOf(HaltCause.SCREEN_LOCKED, HaltCause.CAPTURE_LOST, HaltCause.GAME_NOT_FOREGROUND))
+        // Các bản Android mới ngắt ghi màn hình khi khóa máy; lý do vẫn phải là khóa máy.
+        rig.awaitPause(HaltCause.SCREEN_LOCKED)
         Phone.wake()
         assertEquals(0, rig.touchesDuring(5))
         rig.start(FarmCommand.RESUME)

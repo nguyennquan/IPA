@@ -73,7 +73,7 @@ fi
 if has app; then
   run RestartTest-write 'settings.RestartTest#writes' -e restart write
   run RestartTest-read 'settings.RestartTest#readsBack' -e restart read
-  for class in ui.AppScreensTest capture.CaptureTest accessibility.GestureTest overlay.OverlayTest calibration.CalibrationTest; do
+  for class in ui.AppScreensTest capture.LatestPictureTest capture.CaptureTest accessibility.GestureTest overlay.OverlayTest calibration.CalibrationTest; do
     run "${class##*.}" "$class"
   done
 fi

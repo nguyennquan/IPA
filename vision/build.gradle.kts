@@ -35,5 +35,10 @@ val integrationTest by tasks.registering(Test::class) {
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     filter { includeTestsMatching("*IntegrationTest") }
+    // JVM trả phần heap không dùng về hệ thống trễ và không báo lúc nào xong. Heap cố định, nằm sẵn trong RAM thì RSS của tiến trình chỉ
+    // còn đổi theo bộ nhớ native, là thứ test rò rỉ cần đo.
+    minHeapSize = "512m"
+    maxHeapSize = "512m"
+    jvmArgs("-XX:+AlwaysPreTouch")
 }
 tasks.check { dependsOn(integrationTest) }

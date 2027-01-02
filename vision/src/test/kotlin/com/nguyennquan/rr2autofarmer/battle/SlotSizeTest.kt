@@ -75,6 +75,28 @@ class SlotSizeTest {
         assertEquals(listOf(2, 2), asked)
     }
 
+    /** Khung xanh và khung tím chỉ khác màu, mà bước tìm thô chỉ xét độ sáng: tìm riêng từng màu là làm hai lần một việc. */
+    @Test fun `frames that differ only in colour are searched for together`() {
+        val two = SlotLocator(IconSet(emptyMap(), troopFrames = listOf(template("quân"), template("quân")), spellFrames = listOf(template("phép"), template("phép"))), search)
+        assertEquals(6, two.locate(frame).size)
+        assertEquals(listOf(2, 2), asked)
+    }
+
+    @Test fun `only a button that looks like the healing spell is compared with the other spells`() {
+        val compared = ArrayList<String>()
+        val spells = IconSearch { frame, icon, area, scales, minScore, limit, goodEnough ->
+            if (icon.name !in listOf(IconSet.HEAL, "lửa", "choáng")) search.findAll(frame, icon, area, scales, minScore, limit, goodEnough)
+            else {
+                compared += icon.name
+                val likeness = if (icon.name == IconSet.HEAL) 0.9f else 0.7f
+                if (area.left < 950) listOf(IconMatch(area, likeness, 1f, 1f)) else emptyList()
+            }
+        }
+        val set = IconSet(emptyMap(), troopFrames = listOf(template("quân")), spellFrames = listOf(template("phép")), spells = listOf("lửa", IconSet.HEAL, "choáng").associateWith(::template))
+        assertEquals(listOf(true, false, false), SlotLocator(set, spells).locate(frame).spells.map { it.isHeal })
+        assertEquals(listOf(IconSet.HEAL, "lửa", "choáng", IconSet.HEAL, IconSet.HEAL), compared)
+    }
+
     @Test fun `hidden buttons cost no more than the usual sizes`() {
         visible = false
         assertEquals(0, look())
@@ -88,4 +110,30 @@ class SlotSizeTest {
             assertEquals(listOf(0, 0, 0, 3), listOf(0L, 1_500L, 4_000L, 10_000L).map(::troopsAt))
         }
     }
+
+    /** Những lúc app dò ô trong một trận 80 giây, khi mỗi lần dò mất [searchMs] và mỗi nhịp còn lại mất một giây. */
+    private fun searchesInABattle(searchMs: Long): List<Long> {
+        var now = 0L
+        val costly = IconSearch { frame, icon, area, scales, minScore, limit, goodEnough ->
+            now += searchMs / 2
+            search.findAll(frame, icon, area, scales, minScore, limit, goodEnough)
+        }
+        val times = ArrayList<Long>()
+        BattleReader(icons, digits = null, calibration = null, SlotLocator(icons, costly), clock = { now }).use { reader ->
+            while (now < 80_000) {
+                val asked = now
+                assertEquals("lúc $asked ms", 3, reader.read(Frame(asked, asked, frame, emptyList())).troops.size)
+                if (now > asked) times += asked
+                now += 1_000
+            }
+        }
+        return times
+    }
+
+    @Test fun `a fast phone looks for buttons several times, because a banner may cover some at first`() =
+        assertEquals(listOf(0L, 2_100L, 4_200L, 10_300L), searchesInABattle(searchMs = 100))
+
+    /** Trong lúc dò, hero đứng chờ: dò đủ bốn lần là mất gần một phần ba trận. */
+    @Test fun `a slow phone that sees the buttons does not spend the battle looking for more`() =
+        assertEquals(listOf(0L), searchesInABattle(searchMs = 6_000))
 }

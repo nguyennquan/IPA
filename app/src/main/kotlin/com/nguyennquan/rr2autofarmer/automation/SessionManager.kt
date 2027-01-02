@@ -85,9 +85,13 @@ class SessionManager(
         }
     }
 
-    /** Hệ thống chỉ cho ghi màn hình sau khi người dùng đồng ý, nên lệnh được giữ lại tới lúc đó. */
+    /**
+     * Hệ thống chỉ cho ghi màn hình sau khi người dùng đồng ý, nên lệnh được giữ lại tới lúc đó. Lần ghi hình đang chạy mà
+     * không có khung hình nào thì bỏ để xin lần mới: dùng lại nó thì app lại tạm dừng vì đúng lý do cũ.
+     */
     private fun withCapture(command: FarmCommand) {
-        if (capture.geometry.value == null) {
+        if (!capture.hasPicture) {
+            capture.stop()
             waitingForCapture = command
             askForCapture()
         } else {

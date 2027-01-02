@@ -14,26 +14,45 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
 
+/** Mẫu được dời nửa điểm ảnh theo chiều nào. */
+internal enum class Shift(val x: Double, val y: Double) { NONE(0.0, 0.0), RIGHT(1.0, 0.0), DOWN(0.0, 1.0), BOTH(1.0, 1.0) }
+
 /**
  * Ảnh mẫu RGB 8-bit cùng mask 8-bit (255 là phần thuộc icon).
  *
  * [unitsWide] là bề rộng của icon trong game, tính bằng đơn vị UI; nhờ nó biết trước phải phóng ảnh bao nhiêu lần.
- * [coarseSide] là cạnh ngắn của icon ở bước tìm thô: mẫu có nét mảnh cần cạnh lớn hơn để nét không biến mất.
  * [colourSlack] là độ lệch màu mà icon chuyển động tự tạo ra, ví dụ đồng vàng lúc lóe sáng.
+ * [thin]: mẫu chỉ gồm những nét mảnh. Thu nhỏ nhiều thì nét biến mất, còn lệch nửa điểm ảnh thì nét nọ đè lên nét kia; vì vậy phải tìm
+ * thô trên ảnh nét hơn và chấm điểm ở đúng độ phân giải màn hình.
+ * [twins] là những mẫu cùng hình dạng nhưng khác màu. Bước tìm thô chỉ xét độ sáng nên tìm một lần là đủ cho tất cả.
  */
 class IconTemplate(
     val name: String,
     val rgb: Mat,
     val mask: Mat,
     val unitsWide: Float = rgb.cols().toFloat(),
-    internal val coarseSide: Double = 12.0,
     internal val colourSlack: Double = 0.0,
+    internal val thin: Boolean = false,
+    internal val twins: List<IconTemplate> = emptyList(),
 ) {
     init {
         require(rgb.type() == CvType.CV_8UC3 && mask.type() == CvType.CV_8UC1 && rgb.size() == mask.size()) { "Mẫu $name sai định dạng" }
     }
 
-    private data class Cut(val width: Int, val height: Int, val colour: Boolean)
+    /** Cạnh ngắn của icon trên ảnh thu nhỏ: ở bước tìm thô, rồi ở bước so lại quanh chỗ đã thấy. */
+    internal val coarseSide = if (thin) 32.0 else 12.0
+    internal val fineSide = if (thin) 64.0 else 43.2
+
+    /**
+     * Ở bước tìm thô, chỗ nào thấp hơn mức này thì bỏ qua. Nét mảnh được bao nhiêu điểm còn tùy nó rơi vào lưới điểm ảnh ra sao, nhưng đo
+     * trên nút thật của game thì chỗ đúng luôn nằm trong vài hạng đầu: vì vậy với mẫu mảnh chỉ thứ hạng là đáng tin.
+     */
+    internal fun coarseFloor(minScore: Float) = if (thin) 0f else minScore - 0.30f
+
+    /** Mức đó ở bước so lại. */
+    internal fun fineFloor(minScore: Float) = minScore - if (thin) 0.37f else 0.22f
+
+    private data class Cut(val width: Int, val height: Int, val colour: Boolean, val shift: Shift)
 
     /** Lượt nhìn nào cũng hỏi lại đúng vài cỡ, mà dựng mẫu ở một cỡ tốn hơn nhiều so với dùng nó để so. */
     private val stencils = object : LinkedHashMap<Cut, Stencil?>(16, 0.75f, true) {
@@ -41,8 +60,8 @@ class IconTemplate(
     }
 
     /** Mẫu đã phóng [scale] lần, có màu hoặc xám; `null` nếu ở cỡ đó không còn đủ nét để so. */
-    @Synchronized internal fun stencil(scale: Double, colour: Boolean): Stencil? {
-        val cut = Cut(Math.round(rgb.cols() * scale).toInt(), Math.round(rgb.rows() * scale).toInt(), colour)
+    @Synchronized internal fun stencil(scale: Double, colour: Boolean, shift: Shift = Shift.NONE): Stencil? {
+        val cut = Cut(Math.round(rgb.cols() * scale).toInt(), Math.round(rgb.rows() * scale).toInt(), colour, shift)
         if (cut.width < MIN_CUT || cut.height < MIN_CUT) return null
         if (cut !in stencils) stencils[cut] = build(cut)
         return stencils[cut]
@@ -54,10 +73,22 @@ class IconTemplate(
         val image = mat(); val cover = mat()
         Imgproc.resize(rgb, image, size, 0.0, 0.0, method)
         Imgproc.resize(mask, cover, size, 0.0, 0.0, method)
+        if (cut.shift != Shift.NONE) {
+            // Hình nằm giữa hai điểm ảnh thì mỗi điểm nhận trung bình của hai điểm kề nhau.
+            val pair = Size(1 + cut.shift.x, 1 + cut.shift.y); val last = Point(cut.shift.x, cut.shift.y)
+            Imgproc.blur(image, image, pair, last, Core.BORDER_REPLICATE)
+            Imgproc.blur(cover, cover, pair, last, Core.BORDER_CONSTANT)
+        }
         Imgproc.threshold(cover, cover, 160.0, 255.0, Imgproc.THRESH_BINARY)
         if (!cut.colour) Imgproc.cvtColor(image, image, Imgproc.COLOR_RGB2GRAY)
         Stencil.of(image, cover)
     }
+
+    /** Chỗ thấy ở bước tìm thô có thể lệch hai, ba điểm của ảnh thô; khi cạnh ngắn của icon dài [side] pixel thì đó là chừng này pixel. */
+    internal fun leeway(side: Int): Int = maxOf(4, side / if (thin) 10 else 6)
+
+    /** Mẫu này cùng [others], là những mẫu có cùng hình dạng nhưng khác màu. */
+    fun alongside(others: List<IconTemplate>) = IconTemplate(name, rgb, mask, unitsWide, colourSlack, thin, others)
 
     /** Tỷ lệ phóng ảnh mẫu khi một đơn vị UI bằng [pixelsPerUnit] pixel. */
     fun scaleFor(pixelsPerUnit: Float): Float = pixelsPerUnit * unitsWide / rgb.cols()
@@ -72,7 +103,7 @@ class IconTemplate(
         val rim = Mat()
         Core.subtract(solid, inside, rim)
         inside.release()
-        IconTemplate(name, rgb, rim, unitsWide, coarseSide = 32.0)
+        IconTemplate(name, rgb, rim, unitsWide, thin = true)
     }
 
     fun release() {
@@ -129,22 +160,17 @@ fun interface IconSearch {
 
 /** So khớp mẫu có mask, nhiều tỷ lệ, từ thô đến tinh. Không giữ trạng thái và tự giải phóng mọi `Mat` tạm. */
 object TemplateMatcher : IconSearch {
-    private const val COARSE_SLACK = 0.30f
     private const val MIN_SIDE = 8
-
-    /** Điểm ở đúng tỷ lệ thô mà thấp hơn ngưỡng chừng này thì tinh chỉnh cũng không cứu được. */
-    private const val HOPELESS = 0.22f
 
     /** Ở ảnh thô, icon thường trông hợp nhất ở một cỡ lệch tới chừng này lần so với cỡ thật. */
     private const val NEXT_SIZE = 1.3f
 
-    /** Khi tinh chỉnh, icon lớn được thu nhỏ còn chừng này lần cạnh tìm thô, vì chi phí tăng theo diện tích. */
-    private const val FINE_FACTOR = 3.6
-
     /** Cỡ sau chỉ cần ảnh nhỏ hơn chừng này lần thì mới đáng thu nhỏ thêm một bậc. */
     private const val LEVEL = 0.8
 
-    private class Peak(val x: Double, val y: Double, val scale: Float, val score: Float)
+    private class Peak(val x: Double, val y: Double, val scale: Float, val score: Float) {
+        constructor(match: IconMatch) : this(match.bounds.left.toDouble(), match.bounds.top.toDouble(), match.scale, match.score)
+    }
 
     fun find(frame: Mat, icon: IconTemplate, area: RectPx, scales: List<Float>, minScore: Float): IconMatch? =
         findAll(frame, icon, area, scales, minScore, limit = 1, goodEnough = 1f).firstOrNull()
@@ -155,7 +181,9 @@ object TemplateMatcher : IconSearch {
         if (usable.isEmpty()) return emptyList()
         return matScope {
             val roi = own(frame.submat(zone.toCv()))
-            val found = coarse(roi, icon, usable, minScore, limit * 2 + 1).mapNotNull { refine(roi, icon, it, usable, minScore, goodEnough) }.filter { it.score >= minScore }.sortedByDescending { it.score }
+            val looks = listOf(icon) + icon.twins
+            fun best(peak: Peak) = looks.mapNotNull { refine(roi, it, peak, usable, minScore, goodEnough) }.maxByOrNull { it.score }
+            val found = coarse(roi, icon, usable, minScore, limit * 2 + 1).mapNotNull(::best).filter { it.score >= minScore }.sortedByDescending { it.score }
             val kept = ArrayList<IconMatch>()
             for (m in found) if (kept.size < limit && kept.none { overlap(it.bounds, m.bounds) }) kept += m
             kept.map { it.copy(bounds = RectPx(it.bounds.left + zone.left, it.bounds.top + zone.top, it.bounds.right + zone.left, it.bounds.bottom + zone.top)) }
@@ -177,15 +205,17 @@ object TemplateMatcher : IconSearch {
         val side = minOf(icon.rgb.cols(), icon.rgb.rows())
         fun wanted(scale: Float) = (icon.coarseSide / (side * scale)).coerceAtMost(1.0)
         fun MatScope.reduced(from: Mat, factor: Double) = mat().also { Imgproc.resize(from, it, Size(ceil(roi.cols() * factor), ceil(roi.rows() * factor)), 0.0, 0.0, Imgproc.INTER_AREA) }
+        fun MatScope.grey(factor: Double) = reduced(roi, factor).also { Imgproc.cvtColor(it, it, Imgproc.COLOR_RGB2GRAY) }
         var factor = wanted(scales.min())
-        val finest = reduced(roi, factor).also { Imgproc.cvtColor(it, it, Imgproc.COLOR_RGB2GRAY) }
+        val finest = grey(factor)
         var seen = Picture.of(finest)
         val peaks = scales.sorted().flatMap { scale ->
             if (wanted(scale) <= factor * LEVEL) {
                 factor = wanted(scale)
-                seen = Picture.of(reduced(finest, factor))
+                // Thu nhỏ tiếp từ ảnh đã thu nhỏ thì nhanh, nhưng làm nhòe nét mảnh tới mức chỗ thấy bị xê dịch.
+                seen = Picture.of(if (icon.thin) grey(factor) else reduced(finest, factor))
             }
-            icon.stencil(scale * factor, colour = false)?.places(seen, limit, minScore - COARSE_SLACK).orEmpty().map { Peak(it.x / factor, it.y / factor, scale, it.score) }
+            icon.stencil(scale * factor, colour = false)?.places(seen, limit, icon.coarseFloor(minScore)).orEmpty().map { Peak(it.x / factor, it.y / factor, scale, it.score) }
         }
         // Cùng một chỗ thường khớp ở vài tỷ lệ kề nhau: chỉ giữ tỷ lệ tốt nhất để dành lượt cho chỗ khác.
         val spread = side * scales.min() / 2
@@ -198,27 +228,39 @@ object TemplateMatcher : IconSearch {
     private fun refine(roi: Mat, icon: IconTemplate, peak: Peak, sizes: List<Float>, minScore: Float, goodEnough: Float): IconMatch? {
         var best = around(roi, icon, peak, peak.scale)
         for (size in sizes) {
-            if (best != null && best.score >= goodEnough) return best
+            if (best != null && best.score >= goodEnough) break
             if (size == peak.scale || maxOf(size / peak.scale, peak.scale / size) > NEXT_SIZE) continue
             around(roi, icon, peak, size)?.let { if (it.score > (best?.score ?: -1f)) best = it }
         }
         var top = best ?: return null
-        if (top.score < minScore - HOPELESS) return null
+        if (top.score < icon.fineFloor(minScore)) return null
+        fun closer(from: IconMatch, scale: Float) = if (icon.thin) onScreen(roi, icon, from, scale) else around(roi, icon, Peak(from), scale)
+        if (icon.thin) top = closer(top, top.scale) ?: return null
         if (top.score >= goodEnough) return top
         for (steps in listOf(floatArrayOf(0.96f, 1.04f), floatArrayOf(0.98f, 1.02f))) {
-            val start = Peak(top.bounds.left.toDouble(), top.bounds.top.toDouble(), top.scale, 0f)
-            for (step in steps) around(roi, icon, start, start.scale * step)?.let { if (it.score > top.score) top = it }
+            val start = top
+            for (step in steps) closer(start, start.scale * step)?.let { if (it.score > top.score) top = it }
         }
         return top
     }
 
-    /** So ở cỡ [scale] quanh tâm của chỗ [peak]. */
-    private fun around(roi: Mat, icon: IconTemplate, peak: Peak, scale: Float): IconMatch? = matScope {
+    /** So mẫu nét mảnh ở đúng độ phân giải màn hình. Game đặt nút ở toạ độ lẻ, nên thử cả khi mẫu nằm giữa hai điểm ảnh. */
+    private fun onScreen(roi: Mat, icon: IconTemplate, near: IconMatch, scale: Float): IconMatch? {
+        val blur = ceil(minOf(near.bounds.width, near.bounds.height) / icon.fineSide).toInt()
+        val whole = around(roi, icon, Peak(near), scale, side = Double.MAX_VALUE, reach = blur + 2) ?: return null
+        val between = (Shift.entries - Shift.NONE).mapNotNull { around(roi, icon, Peak(whole), scale, side = Double.MAX_VALUE, reach = 1, shift = it) }
+        return (between + whole).maxBy { it.score }
+    }
+
+    /** So ở cỡ [scale] quanh tâm của chỗ [peak], không xa quá [reach] pixel, trên ảnh thu nhỏ sao cho cạnh ngắn của icon còn [side] điểm. */
+    private fun around(
+        roi: Mat, icon: IconTemplate, peak: Peak, scale: Float, side: Double = icon.fineSide, reach: Int? = null, shift: Shift = Shift.NONE,
+    ): IconMatch? = matScope {
         val width = Math.round(icon.rgb.cols() * scale); val height = Math.round(icon.rgb.rows() * scale)
         val nearX = peak.x + icon.rgb.cols() * (peak.scale - scale) / 2; val nearY = peak.y + icon.rgb.rows() * (peak.scale - scale) / 2
-        val shrink = (icon.coarseSide * FINE_FACTOR / minOf(width, height)).coerceAtMost(1.0)
-        val stencil = icon.stencil(scale * shrink, colour = true) ?: return@matScope null
-        val margin = maxOf(4, minOf(width, height) / 6)
+        val shrink = (side / minOf(width, height)).coerceAtMost(1.0)
+        val stencil = icon.stencil(scale * shrink, colour = true, shift) ?: return@matScope null
+        val margin = reach ?: icon.leeway(minOf(width, height))
         val left = floor(nearX - margin).toInt().coerceIn(0, roi.cols()); val top = floor(nearY - margin).toInt().coerceIn(0, roi.rows())
         val right = ceil(nearX + width + margin).toInt().coerceAtMost(roi.cols()); val bottom = ceil(nearY + height + margin).toInt().coerceAtMost(roi.rows())
         if (right - left < width || bottom - top < height) return@matScope null

@@ -52,6 +52,16 @@ fun awaitTrue(what: String, seconds: Int = 10, check: () -> Boolean) {
     await(what, seconds) { true.takeIf { check() } }
 }
 
+/** Như [awaitTrue], nhưng hết giờ thì chỉ trả lời là chưa. */
+fun within(seconds: Int, check: () -> Boolean): Boolean {
+    val end = SystemClock.elapsedRealtime() + seconds * 1_000L * Phone.patience
+    while (!check()) {
+        if (SystemClock.elapsedRealtime() > end) return false
+        SystemClock.sleep(50)
+    }
+    return true
+}
+
 /**
  * Điều khiển máy như một người dùng: chạm, kéo, xoay, bật quyền, trả lời hộp thoại hệ thống.
  *
@@ -134,8 +144,8 @@ object Phone {
 
     /**
      * Trả lời hộp thoại xin ghi màn hình của hệ thống, tới khi app nhận được câu trả lời. Android 13 có lúc tự đóng hộp thoại, ví dụ
-     * khi tính lại màu giao diện sau lần xoay máy trước đó, và app hỏi lại; người dùng cũng sẽ trả lời lại. Lần đó được ghi lại chứ
-     * không bỏ qua trong im lặng.
+     * khi tính lại màu giao diện sau lần xoay máy trước đó, và app hỏi lại; người dùng cũng sẽ trả lời lại. Cú chạm không có tác dụng
+     * thì họ cũng chạm lại. Những lần đó được ghi lại chứ không bỏ qua trong im lặng.
      */
     fun answerCapture(allow: Boolean) {
         await("hộp thoại xin ghi màn hình", 20) { captureButton(allow) }
@@ -143,9 +153,11 @@ object Phone {
         awaitTrue("app nhận được câu trả lời về ghi màn hình", 30) {
             if (captureButton(allow) != null) {
                 if (++answers > 1) Evidence.write("hoi-lai-quyen-ghi-hinh-${SystemClock.elapsedRealtime() / 1_000}.txt", "Phải trả lời hộp thoại ghi màn hình lần $answers\n${systemStory("MediaProjectionPermission", "CaptureConsent")}")
-                SystemClock.sleep(300) // hộp thoại bỏ qua cú chạm trong lúc còn đang mở ra
+                // Chạm sớm hơn thì cú chạm mất hút trong lúc Android còn đang mở hộp thoại, hoặc lọt xuống game và kéo game lên che nó.
+                if (!within(5) { systemDialogTakesTouches() }) Evidence.write("hop-thoai-chua-nhan-cham-${SystemClock.elapsedRealtime() / 1_000}.txt", topWindows())
+                SystemClock.sleep(300)
                 captureButton(allow)?.let(::tap)
-                awaitTrue("hộp thoại xin ghi màn hình đóng lại") { captureButton(allow) == null }
+                within(3) { captureButton(allow) == null }
             }
             captureQuestions == 0
         }
@@ -200,10 +212,19 @@ object Phone {
         automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
     }
 
+    /**
+     * Emulator Android 16 có lần nhận lệnh xoay mà suốt 10 giây không xoay, khi bị xoay nhiều lần liên tiếp. Người cầm máy gặp thế thì xoay
+     * lại; bộ test cũng vậy, và ghi lại lúc đó hệ thống đang nghĩ gì.
+     */
     fun hold(upright: Boolean) {
         restless = true
-        check(automation.setRotation(if (isTallByNature == upright) UiAutomation.ROTATION_FREEZE_0 else UiAutomation.ROTATION_FREEZE_90))
-        awaitTrue("màn hình ${if (upright) "dọc" else "ngang"}") { size.let { it.height > it.width } == upright }
+        var turns = 0
+        awaitTrue("màn hình ${if (upright) "dọc" else "ngang"}", 30) {
+            if (++turns > 1) Evidence.write("xoay-lai-${SystemClock.elapsedRealtime() / 1_000}.txt", "Phải xoay lần $turns mới ${if (upright) "dọc" else "ngang"}. ${topWindows()}\n" +
+                shell("dumpsys window displays").lines().filter { "otation" in it }.joinToString("\n") { it.trim().take(160) }.take(1_500))
+            check(automation.setRotation(if (isTallByNature == upright) UiAutomation.ROTATION_FREEZE_0 else UiAutomation.ROTATION_FREEZE_90))
+            within(5) { size.let { it.height > it.width } == upright }
+        }
     }
 
     /**
@@ -325,6 +346,9 @@ object Phone {
         val takesTouches = isShown && "touchableRegion=<empty>" !in listed
         /** Android 11 ghi "Window{ea7e28f u0 RR2 Auto Farmer}", các bản sau ghi "95146ee RR2 Auto Farmer". */
         val isOverlay = name.removeSuffix("}").endsWith(OVERLAY)
+
+        /** Hộp thoại mang tên gói, hoặc "Sys2017:" rồi tới tên Activity như ở Android 13. Cửa sổ của chính Activity nằm dưới nó không có tiền tố đó. */
+        val isSystemDialog = Regex(""" (com\.android\.systemui|Sys\d+:com\.android\.systemui/\S+)$""").containsMatchIn(name.removeSuffix("}"))
         val frame = Regex("""\bframe=\[(-?\d+),(-?\d+)]\[(-?\d+),(-?\d+)]""").find(listed)?.destructured?.let { (l, t, r, b) -> Rect(l.toInt(), t.toInt(), r.toInt(), b.toInt()) } ?: Rect()
         override fun toString() = "$name $frame${if (takesTouches) "" else ", không nhận chạm"}"
     }
@@ -395,6 +419,8 @@ object Phone {
 
     /** Màn hình vừa đổi hướng hay đổi cỡ thì Android phủ một lớp chuyển cảnh lên trên và bỏ mọi cú chạm rơi vào lúc đó. */
     fun isChangingScenes(): Boolean = inputWindows().any { it.isShown && "{transition" in it.name }
+
+    private fun systemDialogTakesTouches(): Boolean = !isChangingScenes() && inputWindows().any { it.takesTouches && it.isSystemDialog }
 
     /** Cú chạm ở cửa sổ nổi không có tác dụng thì tại đâu. */
     fun topWindows(): String = inputWindows().take(8).joinToString("; ")
@@ -471,7 +497,7 @@ object Phone {
         val down = SystemClock.uptimeMillis(); val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
         check(send(down, MotionEvent.ACTION_DOWN, resting)) { "Hệ thống không nhận ngón thứ nhất" }
         check(send(down, MotionEvent.ACTION_POINTER_DOWN or second, resting, at)) { "Hệ thống không nhận ngón thứ hai" }
-        return Finger {
+        return Finger(down) {
             send(down, MotionEvent.ACTION_POINTER_UP or second, resting, at)
             send(down, MotionEvent.ACTION_UP, resting)
         }
@@ -485,15 +511,25 @@ object Phone {
         send(down, MotionEvent.ACTION_UP, at)
     }
 
-    /** Đặt một ngón tay ở [at] và giữ nguyên cho tới khi [Finger.lift]. */
+    /**
+     * Đặt một ngón tay ở [at] và giữ nguyên cho tới khi [Finger.lift]. Ngón tay phần mềm mang cùng mã thiết bị với cử chỉ của app,
+     * nên từ Android 16 hệ thống từ chối nó chừng nào app còn đặt tay; khi đó bấm lại như người dùng. Ngón tay thật thì không bị
+     * vậy, xem [TouchPanel].
+     */
     fun press(at: PointPx): Finger {
-        val down = SystemClock.uptimeMillis()
-        check(send(down, MotionEvent.ACTION_DOWN, at)) { "Hệ thống không nhận thao tác chạm" }
-        return Finger { send(down, MotionEvent.ACTION_UP, at) }
+        var finger = pressIfAccepted(at)
+        if (finger == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) within(5) { finger = pressIfAccepted(at); finger != null }
+        return checkNotNull(finger) { "Hệ thống không nhận thao tác chạm" }
     }
 
-    /** Hệ thống có thể đã hủy ngón tay này trước khi nó nhấc, nên nhấc lên không báo lỗi. */
-    class Finger(private val up: () -> Unit) {
+    /** Như [press], nhưng chỉ thử một lần và trả về `null` khi hệ thống từ chối ngón tay này. */
+    fun pressIfAccepted(at: PointPx): Finger? {
+        val down = SystemClock.uptimeMillis()
+        return if (send(down, MotionEvent.ACTION_DOWN, at)) Finger(down) { send(down, MotionEvent.ACTION_UP, at) } else null
+    }
+
+    /** Ngón tay đặt xuống lúc [since] ([SystemClock.uptimeMillis]). Hệ thống có thể đã hủy nó trước khi nó nhấc, nên nhấc lên không báo lỗi. */
+    class Finger(val since: Long, private val up: () -> Unit) {
         fun lift() = up()
     }
 
@@ -523,12 +559,11 @@ object Phone {
      * chạm xuống, nên cửa sổ của nó có thể đã đóng trước khi ngón tay nhấc và không còn ai nhận.
      */
     fun drag(from: PointPx, to: PointPx, steps: Int = 20) {
-        val down = SystemClock.uptimeMillis()
-        fun put(action: Int, at: PointPx) = check(send(down, action, at)) { "Hệ thống không nhận thao tác chạm" }
-        put(MotionEvent.ACTION_DOWN, from)
+        val down = press(from).since
         for (i in 1..steps) {
             SystemClock.sleep(16)
-            put(MotionEvent.ACTION_MOVE, PointPx(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps))
+            val at = PointPx(from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps)
+            check(send(down, MotionEvent.ACTION_MOVE, at)) { "Hệ thống không nhận thao tác chạm" }
         }
         if (steps == 0) SystemClock.sleep(50)
         send(down, MotionEvent.ACTION_UP, to)

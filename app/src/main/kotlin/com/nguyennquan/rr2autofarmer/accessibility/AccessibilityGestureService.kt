@@ -98,7 +98,8 @@ class AccessibilityGestureService : AccessibilityService() {
     private fun slide(from: PointPx, to: PointPx) = spot(from).apply { if (to != from) lineTo(to.x, to.y) }
 
     /**
-     * `false` khi hệ thống không nhận, hoặc đã hủy vì người dùng vừa chạm vào màn hình: khi đó không còn ngón tay nào của app.
+     * `false` khi hệ thống không nhận, hoặc đã hủy vì người dùng vừa chạm vào màn hình (tới Android 15): khi đó không còn ngón tay
+     * nào của app.
      * `null` khi hệ thống không trả lời.
      */
     private suspend fun send(strokes: List<StrokeDescription>): Boolean? {

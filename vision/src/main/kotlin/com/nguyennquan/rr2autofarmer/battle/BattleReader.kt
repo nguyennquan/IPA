@@ -15,12 +15,14 @@ internal class BattleReader(
     private val digits: DigitReader?,
     private val calibration: CalibrationProfile?,
     private val locator: SlotLocator = SlotLocator(icons),
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : AutoCloseable {
     private val slots = SlotReader()
     private val motion = CameraMotionEstimator()
     private var layout = SlotLayout(emptyList(), emptyList())
     private var startedMs: Long? = null
     private var searches = 0
+    private var searchedMs = 0L
 
     override fun close() = motion.close()
 
@@ -34,7 +36,7 @@ internal class BattleReader(
 
     fun read(frame: Frame): BattleHud {
         val startedMs = startedMs ?: frame.timeMs.also(::begin)
-        if (searches < SEARCH_AT_MS.size && frame.timeMs - startedMs >= SEARCH_AT_MS[searches]) search(frame)
+        if (mustSearch(frame.timeMs - startedMs)) search(frame)
         fun region(r: CalibrationRegion) = calibration?.pixels(r, frame.size)?.firstOrNull()
         // Con số trên cửa sổ nổi đứng yên, nên đọc nhầm nó thành đồng hồ thì app sẽ tưởng trận bị treo.
         fun visible(r: CalibrationRegion) = region(r)?.takeUnless(frame::covers)
@@ -51,12 +53,22 @@ internal class BattleReader(
     private fun begin(now: Long) {
         startedMs = now
         searches = 0
+        searchedMs = 0
         layout = SlotLayout(emptyList(), emptyList())
         slots.reset()
         motion.reset()
     }
 
-    /** Tìm vài lần trong những giây đầu vì thông báo mở màn có thể che ô; giữ lần thấy nhiều ô nhất. */
+    /**
+     * Tìm vài lần trong những giây đầu vì thông báo mở màn có thể che ô. Nhưng hero đứng chờ trong lúc tìm, và máy chậm mất nhiều giây
+     * cho mỗi lần; đã thấy ô rồi thì tìm thêm chỉ được chiếm một phần nhỏ của trận.
+     */
+    private fun mustSearch(elapsedMs: Long): Boolean {
+        val due = SEARCH_AT_MS.getOrNull(searches) ?: return false
+        return elapsedMs >= if (layout.size == 0) due else maxOf(due, searchedMs * SEARCH_RARITY)
+    }
+
+    /** Giữ lần thấy nhiều ô nhất. */
     private fun search(frame: Frame) {
         searches++
         val troops = calibrated(frame, CalibrationRegion.troopSlots)
@@ -66,7 +78,9 @@ internal class BattleReader(
             return
         }
         val lastChance = searches == SEARCH_AT_MS.size && layout.size == 0
+        val from = clock()
         val found = locator.locate(frame.rgb, everySize = lastChance)
+        searchedMs += clock() - from
         if (found.size > layout.size) layout = SlotLayout(if (troops.isEmpty()) found.troops else emptyList(), if (spells.isEmpty()) found.spells else emptyList())
     }
 
@@ -91,5 +105,6 @@ internal class BattleReader(
 
     private companion object {
         val SEARCH_AT_MS = longArrayOf(0, 1_500, 4_000, 10_000)
+        const val SEARCH_RARITY = 20
     }
 }

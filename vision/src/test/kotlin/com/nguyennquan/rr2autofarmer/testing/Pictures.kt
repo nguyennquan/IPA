@@ -50,6 +50,26 @@ internal object Pictures {
         return image to mask
     }
 
+    /** Nút tròn có khung như ô quân, ô phép của game: nét tối ngoài cùng, vòng [ring] sáng ở giữa, nét tối bên trong, rồi tới nền. */
+    fun button(size: Int, ring: Scalar, inside: Scalar): Pair<Mat, Mat> {
+        val image = Mat.zeros(size, size, CvType.CV_8UC3)
+        val mask = Mat.zeros(size, size, CvType.CV_8UC1)
+        val c = Point(size / 2.0, size / 2.0)
+        Imgproc.circle(mask, c, size / 2 - 1, Scalar(255.0), -1)
+        val line = Scalar(35.0, 20.0, 15.0); val edge = Scalar(ring.`val`[0] * 0.6, ring.`val`[1] * 0.6, ring.`val`[2] * 0.6)
+        for ((depth, colour) in listOf(0 to line, 2 to edge, 4 to ring, 8 to edge, 10 to line, 12 to inside)) {
+            Imgproc.circle(image, c, size / 2 - 1 - depth, colour, -1)
+        }
+        return image to mask
+    }
+
+    /** Cùng hình đó nhưng nằm lệch nửa điểm ảnh màn hình theo cả hai chiều, như khi game đặt nó ở toạ độ lẻ. */
+    fun betweenPixels(icon: Pair<Mat, Mat>, scale: Double): Pair<Mat, Mat> {
+        val move = Mat(2, 3, CvType.CV_64F).also { it.put(0, 0, 1.0, 0.0, 0.5 / scale, 0.0, 1.0, 0.5 / scale) }
+        fun moved(m: Mat) = Mat().also { Imgproc.warpAffine(m, it, move, m.size(), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE) }
+        return moved(icon.first) to moved(icon.second)
+    }
+
     /** Chiếc cúp hai quai. */
     fun trophy(size: Int): Pair<Mat, Mat> {
         val image = Mat.zeros(size, size, CvType.CV_8UC3)

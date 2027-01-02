@@ -24,8 +24,12 @@ data class SlotLayout(val troops: List<FoundSlot>, val spells: List<FoundSlot>) 
  * Viền nút mảnh nên chỉ khớp khi cỡ sai không quá 2 %: phải hỏi đúng cỡ game vẽ chứ không dò cách quãng được.
  */
 class SlotLocator(private val icons: IconSet, private val matcher: IconSearch = TemplateMatcher) {
-    /** Một loại nút và cỡ đã thấy của nó so với cỡ gốc. Game vẽ các nút cùng loại to bằng nhau và giữ cỡ đó suốt phiên. */
-    private class Kind(val frames: List<IconTemplate>) {
+    /**
+     * Một loại nút và cỡ đã thấy của nó so với cỡ gốc. Game vẽ các nút cùng loại to bằng nhau và giữ cỡ đó suốt phiên.
+     * Khung xanh và khung tím của cùng một loại chỉ khác màu nên được tìm chung.
+     */
+    private class Kind(frames: List<IconTemplate>) {
+        val frames = frames.groupBy { it.rgb.size() }.values.map { it.first().alongside(it.drop(1)) }
         var size: Float? = null
     }
 
@@ -43,13 +47,13 @@ class SlotLocator(private val icons: IconSet, private val matcher: IconSearch = 
         val onlySpells = spells.filter { s -> onlyTroops.none { it.bounds.intersects(s.bounds) } }
         return SlotLayout(
             onlyTroops.map { FoundSlot(it.bounds, it.score) },
-            onlySpells.map { FoundSlot(it.bounds, it.score, isHeal = spellIn(rgb, it) == IconSet.HEAL) },
+            onlySpells.map { FoundSlot(it.bounds, it.score, isHeal = isHeal(rgb, it)) },
         )
     }
 
     /** Dò khung nút là phép tính đắt nhất trong trận, nên hỏi cỡ đã thấy trước và chỉ hỏi tiếp khi cỡ đó không thấy gì. */
     private fun frames(rgb: Mat, kind: Kind, zone: RectPx, unit: Float, everySize: Boolean): List<IconMatch> {
-        fun at(sizes: List<Float>) = kind.frames.flatMap { t -> matcher.findAll(rgb, t, zone, sizes.map { it * t.scaleFor(unit) }, MIN_SCORE, MAX_SLOTS, goodEnough = 1f).map { t to it } }
+        fun at(sizes: List<Float>) = kind.frames.flatMap { t -> matcher.findAll(rgb, t, zone, sizes.map { it * t.scaleFor(unit) }, MIN_SCORE, MAX_SLOTS, RIGHT_SIZE).map { t to it } }
         val steps = listOfNotNull(kind.size?.let(::listOf), GAME_SIZES, OTHER_SIZES.takeIf { everySize })
         val found = steps.firstNotNullOfOrNull { sizes -> at(sizes).ifEmpty { null } }.orEmpty()
         found.maxByOrNull { it.second.score }?.takeIf { it.second.score >= SURE }?.let { (template, match) -> kind.size = match.scale / template.scaleFor(unit) }
@@ -59,16 +63,27 @@ class SlotLocator(private val icons: IconSet, private val matcher: IconSearch = 
         return best.take(MAX_SLOTS).sortedBy { it.bounds.left }
     }
 
-    private fun spellIn(rgb: Mat, slot: IconMatch): String? = icons.spells.mapNotNull { (name, icon) ->
-        // Icon phép vẽ cùng cỡ với khung nút, nên bề rộng của khung cho biết tỷ lệ.
-        val scale = slot.bounds.width.toFloat() / icon.rgb.cols()
-        TemplateMatcher.find(rgb, icon, slot.bounds.expand(slot.bounds.width / 10, slot.bounds.height / 10), listOf(scale * 0.94f, scale, scale * 1.06f), MIN_SPELL_SCORE)?.let { name to it.score }
-    }.maxByOrNull { it.second }?.first
+    /** Phép hồi máu phải giống hơn mọi phép khác; ô không giống nó thì khỏi cần so với các phép còn lại. */
+    private fun isHeal(rgb: Mat, slot: IconMatch): Boolean {
+        val area = slot.bounds.expand(slot.bounds.width / 10, slot.bounds.height / 10)
+        fun likeness(icon: IconTemplate): Float {
+            // Icon phép vẽ cùng cỡ với khung nút, nên bề rộng của khung cho biết tỷ lệ.
+            val scale = slot.bounds.width.toFloat() / icon.rgb.cols()
+            return matcher.findAll(rgb, icon, area, listOf(scale * 0.94f, scale, scale * 1.06f), MIN_SPELL_SCORE, limit = 1, goodEnough = 1f).firstOrNull()?.score ?: 0f
+        }
+        val heal = icons.spells[IconSet.HEAL]?.let(::likeness) ?: return false
+        return heal > 0 && (icons.spells - IconSet.HEAL).values.none { likeness(it) >= heal }
+    }
 
     private companion object {
         const val MAX_SLOTS = 4
-        const val MIN_SCORE = 0.72f
+
+        /** Ô thật, kể cả lúc bị tối, đạt từ 0,80; huy hiệu tròn viền vàng khác của game, phóng to bằng cỡ ô, chỉ tới 0,74. */
+        const val MIN_SCORE = 0.77f
         const val MIN_SPELL_SCORE = 0.65f
+
+        /** Đúng cỡ thì điểm từ mức này, nên tới đó khỏi thử các cỡ sát bên. */
+        const val RIGHT_SIZE = 0.80f
 
         /** Khớp từ mức này mới đủ chắc để từ đó chỉ dò đúng một cỡ. */
         const val SURE = 0.85f

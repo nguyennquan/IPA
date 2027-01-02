@@ -174,6 +174,21 @@ class ImageRecognitionEngineIntegrationTest {
         assertEquals("không còn nút tạm dừng thì phải đọc chữ ngay", ScreenKind.REVIVE, e.see(popup, GameState.IN_BATTLE, hud = true).screen)
     }
 
+    /** Trong lúc đọc chữ, hero đứng chờ. Máy chậm thì nhịp nào cũng cách nhịp trước hơn hai giây, nên nhịp nào cũng đọc lại. */
+    @Test fun `on a slow phone reading text takes only a small part of a battle`() {
+        var now = 0L; var reading = 0L
+        val slow = TextReader { _, _ -> now += 3_000; reading += 3_000; emptyList() }
+        val m = scene().also { Pictures.paste(it, DrawnArt.picture(IconId.PAUSE), 24, 16, 1.0) }
+        ImageRecognitionEngine(slow, DrawnArt.icons, DrawnArt.digits, clock = { now }).use { e ->
+            while (now < 80_000) {
+                val frame = Frame(++frameId, now, m, emptyList())
+                assertEquals(ScreenKind.BATTLE, runBlocking { e.recognize(frame, ObservationRequest(GameState.IN_BATTLE, battleHud = true)) }.screen)
+                now += 1_000
+            }
+        }
+        assertTrue("đọc chữ hết ${reading / 1_000} trong 80 giây", reading in 3_000..80_000 / 6)
+    }
+
     private val calibrated = CalibrationProfile("p", "p", 1280, 720).let { p ->
         fun area(l: Int, t: Int, r: Int, b: Int) = listOf(RelativeRect(l / 1280f, t / 720f, r / 1280f, b / 720f))
         p.withRegion(CalibrationRegion.TROOP_SLOT_1, area(400, 580, 520, 700)).withRegion(CalibrationRegion.SPELL_SLOT_2, area(900, 580, 1000, 680))
@@ -266,10 +281,11 @@ class ImageRecognitionEngineIntegrationTest {
     @Test fun `recognition does not leak native memory`() {
         val e = engine(calibrated)
         val m = opponent()
-        // Bộ nhớ native = RSS của tiến trình trừ phần heap Java đang giữ.
+        // Heap của nhóm test này cố định (build.gradle.kts), nên phần còn lại của RSS là bộ nhớ native.
         fun native(): Long { System.gc(); return java.io.File("/proc/self/statm").readText().split(' ')[1].toLong() * 4096 / 1048576 - Runtime.getRuntime().totalMemory() / 1048576 }
         repeat(12) { e.see(m, numbers = wanted) }
-        val samples = List(4) { repeat(10) { e.see(m, numbers = wanted) }; native() }
-        assertTrue("bộ nhớ native sau mỗi 10 khung hình (MB): $samples", samples.last() - samples.first() < 25)
+        val samples = List(10) { repeat(10) { e.see(m, numbers = wanted) }; native() }
+        // Quên trả lại một ảnh xám cỡ cả màn hình mỗi lượt nhìn đã là 45 MB. Trình biên dịch JIT mượn thêm hơn 20 MB, nhưng chỉ trong vài lần đo.
+        assertTrue("bộ nhớ native sau mỗi 10 khung hình (MB): $samples", samples.takeLast(5).min() - samples.take(5).min() < 20)
     }
 }

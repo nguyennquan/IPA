@@ -9,6 +9,8 @@ import com.nguyennquan.rr2autofarmer.automation.HaltCause
 import com.nguyennquan.rr2autofarmer.automation.RunMode
 import com.nguyennquan.rr2autofarmer.automation.SessionUi
 import com.nguyennquan.rr2autofarmer.calibration.CalibrationRegion
+import com.nguyennquan.rr2autofarmer.capture.LatestPicture
+import com.nguyennquan.rr2autofarmer.capture.ScreenCaptureManager
 import com.nguyennquan.rr2autofarmer.core.FrameSize
 import com.nguyennquan.rr2autofarmer.core.RealDisplay
 import com.nguyennquan.rr2autofarmer.settings.DefenseMetric
@@ -122,6 +124,12 @@ class FarmRig : TestRule {
     fun awaitPause(cause: HaltCause, seconds: Int = 30) {
         awaitTrue("tạm dừng vì ${cause.name}, đang ${ui.engine.state} ${ui.engine.cause}", seconds) { ui.engine.state == GameState.PAUSED }
         assertEquals("${ui.engine.message}", cause, ui.engine.cause)
+    }
+
+    /** Lần ghi hình vẫn còn đó nhưng không còn ảnh nào tới, như khi hệ thống ngừng vẽ mà không báo. */
+    fun losePictures() {
+        val capture = ScreenCaptureManager::class.java.getDeclaredField("capture").apply { isAccessible = true }.get(app.capture)!!
+        (capture.javaClass.getDeclaredField("picture").apply { isAccessible = true }.get(capture) as LatestPicture).close()
     }
 
     fun awaitScene(scene: Scene, seconds: Int = 60) = awaitTrue("trình mô phỏng ở $scene", seconds) { Simulator.journal.scene == scene }

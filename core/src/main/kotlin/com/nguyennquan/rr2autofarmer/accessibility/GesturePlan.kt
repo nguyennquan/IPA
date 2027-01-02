@@ -17,7 +17,10 @@ data class GesturePlan(val fingers: List<Finger>, val lookMs: Long) {
         private const val SETTLED_MS = 150L
         private const val SLOT_DOWN_MS = 60L
 
-        /** Dừng khẩn cấp thì nhấc tay ngay giữa chừng; giới hạn này là để cú giữ nào cũng tự hết nếu app không còn trả lời. */
+        /**
+         * Cú giữ nào cũng tự hết sau chừng này, kể cả khi app không còn trả lời. Tới Android 15, người dùng vừa chạm vào màn hình là
+         * hệ thống nhấc ngón tay của app. Từ Android 16 thì không: ngón tay dẫn hero nằm nốt phần giữ còn lại, và không nhấn nút nào.
+         */
         private const val LONGEST_MS = 2_000L
 
         /** Phần chiều ngắn của màn hình; hơn hai lần chiều cao nút lớn nhất của game. */

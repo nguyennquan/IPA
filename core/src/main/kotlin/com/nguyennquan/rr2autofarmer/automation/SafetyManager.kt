@@ -79,8 +79,9 @@ class SafetyManager(private val settings: FarmSettings) {
             DeviceVerdict.Stop(HaltCause.LOW_BATTERY)
         status.batteryTemperatureC >= settings.maximumBatteryTemperatureC -> DeviceVerdict.Pause(HaltCause.OVERHEATED)
         !status.accessibilityReady -> DeviceVerdict.Pause(HaltCause.ACCESSIBILITY_LOST)
-        !status.captureReady -> DeviceVerdict.Pause(HaltCause.CAPTURE_LOST)
+        // Xét trước quyền ghi màn hình: các bản Android mới ngắt ghi màn hình ngay khi khóa máy.
         !status.screenOn || status.locked -> DeviceVerdict.Pause(HaltCause.SCREEN_LOCKED)
+        !status.captureReady -> DeviceVerdict.Pause(HaltCause.CAPTURE_LOST)
         state !in beforeGame && !status.gameInForeground && status.homeInForeground && settings.relaunchWhenGameCloses ->
             DeviceVerdict.Relaunch
         !status.gameInForeground && state !in beforeGame -> DeviceVerdict.Pause(HaltCause.GAME_NOT_FOREGROUND)

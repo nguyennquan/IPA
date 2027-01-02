@@ -63,7 +63,8 @@ Các số dưới đây đọc từ code vẽ giao diện trong `libkeengame.so`
 | Hàng tên đối thủ | Biểu tượng cúp 40x40, ngay sau là cup của đối thủ, cỡ 16. Đây là con số nhỏ nhất app phải đọc |
 | Hàng phần thưởng | Biểu tượng cao 36, số cỡ 30, hoặc 24 khi có hơn ba phần thưởng |
 | Thanh cup của chính người chơi ở lâu đài | Cùng hình chiếc cúp nhưng không đặt cỡ riêng (ảnh gốc 64x64), số cỡ 20 nằm bên trái cúp |
-| Ô quân, ô phép | Khoảng 128, một số chế độ thu còn 0,8 lần |
+| Ô quân, ô phép | Khoảng 128, một số chế độ thu còn 0,8 lần. Ô quân hình khiên, ô phép tròn, khung xanh hoặc tím |
+| Cuộn phép (tốn đá quý) | Hình thoi, không có khung tròn hay khung khiên. Trong 1.533 hình khác của game không có cuộn phép nào bị app nhận nhầm là ô được phép bấm |
 | Biểu tượng tiền | Vàng, đá quý và ngọc tím là ảnh động 16 đến 33 khung hình, thức ăn là ảnh tĩnh |
 | Hộp thoại | Phần màn hình phía sau tối còn một nửa trong 0,133 giây, hộp thoại trượt vào 15 đơn vị |
 | Cú bấm | Nút chỉ kích hoạt khi ngón tay đặt xuống trên nút và nhấc lên lúc còn ở trên nút. Trượt ra ngoài rồi nhấc thì không tính |

@@ -32,15 +32,19 @@ class ImageRecognitionEngine(
     private val calibration: CalibrationProfile? = null,
     private val userTemplates: List<UserTemplate> = emptyList(),
     requireTwoReaders: Boolean = true,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : AutoCloseable {
     private val finder = IconFinder(icons)
     private val numbers = NumberReader(text, digits, requireTwoReaders)
     private val prices = PriceReader(finder, numbers)
     private val opponents = OpponentReader(finder, numbers)
     private val resources = ResourceReader(finder, numbers, calibration)
-    private val battle = BattleReader(icons, digits, calibration)
+    private val battle = BattleReader(icons, digits, calibration, clock = clock)
     private val guard = AnchorGuard()
     private var lastTextMs = Long.MIN_VALUE / 2
+
+    /** Lần đọc chữ gần nhất mất bao lâu. */
+    private var readingMs = 0L
 
     override fun close() {
         opponents.close()
@@ -65,11 +69,14 @@ class ImageRecognitionEngine(
 
     private suspend fun look(frame: Frame, request: ObservationRequest): ScreenObservation {
         if (isBlack(frame)) return ScreenObservation(frame.id, frame.timeMs, frame.size, ScreenKind.BLACK, 1f)
-        if (request.battleHud && frame.timeMs - lastTextMs < TEXT_INTERVAL_IN_BATTLE_MS) {
+        // Nút tạm dừng còn sáng nghĩa là không có gì che trận đấu, nên đọc chữ chỉ để phòng xa. Hero đứng chờ trong lúc đọc, vì vậy máy đọc chậm thì đọc thưa.
+        if (request.battleHud && frame.timeMs - lastTextMs < maxOf(TEXT_INTERVAL_IN_BATTLE_MS, readingMs * TEXT_RARITY_IN_BATTLE)) {
             findPause(frame)?.let { return inBattle(frame, it.score, listOf(DetectedElement(UiElement.PAUSE_BUTTON, it.bounds, it.score))) }
         }
 
+        val from = clock()
         val scene = Scene(frame, text.read(frame.rgb, RectPx(0, 0, frame.size.width, frame.size.height)))
+        readingMs = clock() - from
         lastTextMs = frame.timeMs
         val templates = userTemplates.mapNotNull { t -> locate(frame, t)?.let { t.region to it } }
         val labels = LabelFinder.find(scene.lines).let { found -> found + labelsFrom(templates, found) }
@@ -159,6 +166,7 @@ class ImageRecognitionEngine(
 
     private companion object {
         const val TEXT_INTERVAL_IN_BATTLE_MS = 2_000L
+        const val TEXT_RARITY_IN_BATTLE = 8
         const val BLACK_LEVEL = 26.0
         const val USER_TEMPLATE_SCORE = 0.82f
 

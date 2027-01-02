@@ -1,5 +1,6 @@
 package com.nguyennquan.rr2autofarmer.overlay
 
+import android.os.Build
 import android.os.SystemClock
 import com.nguyennquan.rr2autofarmer.accessibility.AccessibilityGestureService
 import com.nguyennquan.rr2autofarmer.accessibility.GestureDispatcher
@@ -200,10 +201,10 @@ class OverlayTest {
     private val middle: PointPx get() = rig.app.capture.geometry.value!!.frame.let { PointPx(it.width / 2f, it.height / 2f) }
 
     /** App chạm vào giữa màn hình game. [polite] là chờ người dùng bấm xong trong cửa sổ nổi, như app thật vẫn làm. */
-    private fun touchTheMiddle(polite: Boolean = true, stillRight: suspend () -> Boolean = { true }): GestureResult {
-        val window = if (polite) overlay else object : OwnWindow by overlay { override val isInUse get() = false }
-        return perform(Gesture.Tap(middle), window, stillRight)
-    }
+    private fun touchTheMiddle(polite: Boolean = true): GestureResult = perform(Gesture.Tap(middle), if (polite) overlay else unaware) { true }
+
+    /** Như cửa sổ nổi thật, nhưng app không biết là người dùng đang bấm trong đó. */
+    private val unaware: OwnWindow get() = object : OwnWindow by overlay { override val isInUse get() = false }
 
     private fun perform(gesture: Gesture, window: OwnWindow, stillRight: suspend () -> Boolean): GestureResult =
         runBlocking { GestureDispatcher({ rig.app.capture.geometry.value }, window).perform(gesture, stillRight) }
@@ -221,25 +222,31 @@ class OverlayTest {
         awaitTrue("cú chạm của app tới được game") { Simulator.journal.touches == 1 }
     }
 
+    /** Từ Android 15, cú chạm của app không phải lúc nào cũng cắt ngang cú nhấn của người dùng; khi đó nó chỉ xong lúc họ nhấc tay. */
     @Test fun aPressCutShortByTheAppStillCounts() {
         val finger = Phone.press(expander)
         assertTrue("ngón tay đặt trên cửa sổ nổi", overlay.isInUse)
         touchTheMiddle(polite = false)
-        awaitTrue("cú nhấn vẫn mở được cửa sổ nổi") { !overlay.collapsed }
         finger.lift()
+        awaitTrue("cú nhấn vẫn mở được cửa sổ nổi") { !overlay.collapsed }
     }
 
     /**
-     * Ngón tay do phần mềm đặt, như khi điều khiển điện thoại từ máy tính, không làm Android hủy cử chỉ đang chạy của app như ngón tay
-     * thật. Android còn chuyển phần sau của cử chỉ đó cho cửa sổ nổi, dù app rút tay về hay nhấc tay tại chỗ.
+     * Ngón tay do phần mềm đặt, như khi điều khiển điện thoại từ máy tính, không làm Android hủy cử chỉ đang chạy của app, nên app phải
+     * tự rút tay. Nếu nó đặt xuống sau lần app nhìn lại thì app không kịp biết và nhấc tay tại chỗ. Cách nào thì Android cũng có lúc
+     * chuyển phần sau của cử chỉ đó cho cửa sổ nổi.
      */
     private fun pressWhileTheAppTouches(gesture: Gesture) {
-        for (stillRight in listOf(false, true)) {
+        for (noticed in listOf(true, false)) {
             val pressed = expander
             var finger: Phone.Finger? = null
-            perform(gesture, overlay) { finger = Phone.press(pressed); stillRight }
-            finger!!.lift()
-            awaitTrue("cú nhấn ở $pressed vẫn mở được cửa sổ nổi khi app ${if (stillRight) "nhấc tay tại chỗ" else "rút tay về"}") { !overlay.collapsed }
+            val result = perform(gesture, if (noticed) overlay else unaware) { finger = Phone.pressIfAccepted(pressed); true }
+            val during = finger
+            // Android 16 từ chối hẳn ngón tay này trong lúc app đang chạm, nên phải nhấn lại khi app đã nhấc tay.
+            if (during == null) assertTrue("Android ${Build.VERSION.SDK_INT} phải nhận ngón tay này", Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA)
+            assertEquals("app ${if (noticed) "thấy" else "không thấy"} người dùng đang bấm", if (noticed && during != null) GestureResult.REFUSED else GestureResult.DONE, result)
+            (during ?: Phone.press(pressed)).lift()
+            awaitTrue("cú nhấn ở $pressed vẫn mở được cửa sổ nổi khi app ${if (noticed) "rút tay về" else "nhấc tay tại chỗ"}") { !overlay.collapsed }
             assertTrue("cửa sổ nổi bị kéo tới $window", window.contains(pressed))
             Phone.press("Thu nhỏ")
             awaitTrue("thu nhỏ lại") { overlay.isAside && isOneLine }
@@ -252,7 +259,10 @@ class OverlayTest {
     @Test fun twoFingersOfTheAppNeitherDragItNorSpoilThePress() =
         pressWhileTheAppTouches(Gesture.Combat(HeroMove(middle, PointPx(middle.x * 1.2f, middle.y * 0.8f), 1_000), PointPx(middle.x * 1.5f, middle.y * 1.8f)))
 
-    /** Ngón tay thật chạm xuống giữa lúc app đang đặt tay lên một nút của game: nút đó không được bấm, còn cú nhấn của người dùng thì có. */
+    /**
+     * Ngón tay thật chạm xuống giữa lúc app đang đặt tay lên một nút của game: nút đó không được bấm, còn cú nhấn của người dùng thì có.
+     * Tới Android 15, hệ thống tự hủy cử chỉ của app; từ Android 16, app phải tự rút tay.
+     */
     @Test fun aRealFingerTakesOverFromTheApp() {
         val button = await("nút vào trận được nhận ra", 30) { rig.ui.probe?.observation?.takeIf { it.screen == ScreenKind.MAIN_MENU }?.find(UiElement.BATTLE_BUTTON) }
         val pressed = expander

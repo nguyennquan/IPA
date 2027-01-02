@@ -48,7 +48,7 @@ enum class GestureResult {
     /** Màn hình đã đổi trong lúc ngón tay còn đặt, nên mọi ngón trượt ra ngoài rồi mới nhấc: không nút nào được nhấn. */
     WITHDRAWN,
 
-    /** Hệ thống không nhận cử chỉ, hoặc người dùng vừa chạm vào màn hình nên hệ thống đã hủy nó. */
+    /** Hệ thống không nhận cử chỉ, hoặc người dùng vừa chạm vào màn hình nên hệ thống hay chính app đã hủy nó: không nút nào được nhấn. */
     REFUSED,
 }
 

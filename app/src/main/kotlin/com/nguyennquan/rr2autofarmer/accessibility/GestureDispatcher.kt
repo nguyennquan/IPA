@@ -32,7 +32,7 @@ class GestureDispatcher(private val geometry: () -> CaptureGeometry?, private va
     override suspend fun perform(gesture: Gesture, stillRight: suspend () -> Boolean): GestureResult = oneAtATime.withLock {
         running = currentCoroutineContext()[Job]
         try {
-            // Cử chỉ mới làm hệ thống hủy mọi cú chạm đang diễn ra, kể cả ngón tay người dùng đang nhấn Dừng.
+            // Cử chỉ mới có thể làm hệ thống hủy mọi cú chạm đang diễn ra, kể cả ngón tay người dùng đang nhấn Dừng.
             while (overlay.isInUse) delay(USER_CHECK_MS)
             val service = AccessibilityGestureService.connected.value ?: return GestureResult.REFUSED
             val shown = geometry() ?: return GestureResult.REFUSED
@@ -42,7 +42,12 @@ class GestureDispatcher(private val geometry: () -> CaptureGeometry?, private va
             if (overlay.makeWay(plan.fingers.map { it.from })) return GestureResult.REFUSED
             overlay.appTouches(true)
             try {
-                service.touch(plan, shown.display, stillRight)
+                var userTookOver = false
+                val result = service.touch(plan, shown.display) {
+                    // Tới Android 15, ngón tay thật của người dùng làm hệ thống tự hủy cử chỉ này. Từ Android 16 thì không, nên app phải rút tay.
+                    stillRight() && !overlay.isInUse.also { userTookOver = it }
+                }
+                if (userTookOver) GestureResult.REFUSED else result
             } finally {
                 overlay.appTouches(false)
             }
@@ -52,8 +57,8 @@ class GestureDispatcher(private val geometry: () -> CaptureGeometry?, private va
     }
 
     /**
-     * Rút mọi ngón tay còn đang đặt và không gửi thêm. Ngón dẫn hero đã qua lần nhìn lại thì tự nhấc trong vòng một giây;
-     * nếu lệnh dừng đến từ một cú chạm của người dùng thì hệ thống đã hủy cử chỉ ngay lúc chạm.
+     * Rút mọi ngón tay còn đang đặt và không gửi thêm. Ngón dẫn hero đã qua lần nhìn lại thì tự nhấc trong vòng một giây; tới
+     * Android 15, nếu lệnh dừng đến từ ngón tay thật của người dùng thì hệ thống đã hủy nó ngay lúc chạm.
      */
     override fun cancel() {
         running?.cancel(CancellationException("Dừng cử chỉ"))
